@@ -73,7 +73,7 @@ await ev(`document.getElementById('aboutBtn').click()`);
 await sleep(350);
 let s = await snap();
 console.log('打开:', JSON.stringify({ hidden: s.hidden, expanded: s.expanded, focus: s.focus, card: s.card, fits: s.fitsViewport, bodyScroll: s.bodyScroll }));
-console.log('含字段:', ['桌序（DeskSort）', 'tony·黄', 'v0.1.0', '软件简介', '软件使用说明'].map((k) => k + '=' + s.text.includes(k)).join(' '));
+console.log('含字段:', ['桌序（DeskSort）', 'tony·黄', 'v0.1.1', '软件简介', '软件使用说明'].map((k) => k + '=' + s.text.includes(k)).join(' '));
 
 await key('Escape'); await sleep(200);
 s = await snap();

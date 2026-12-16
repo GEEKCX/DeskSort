@@ -116,6 +116,10 @@
   var lastW = -1;
   var barFlash = '';
   var emptyTip = null;
+  var lastLayout = null;
+  var applying = false;
+  var metricsBusy = false;
+  var WATCH_MSG = '检测到桌面图标大小、缩放或分辨率有变化，已按新的网格重新排好预览。';
 
   function announce(msg) {
     live.textContent = '';
@@ -261,29 +265,39 @@
   // 跟 Windows 桌面本身的排序习惯一致：先从上往下填满一列，再起下一列。
   // 各条规则按顺序首尾相接，中间不留空；全部图标拼成一块整整齐齐的矩形，
   // 「分组」只体现在先后顺序和同一块面板里的浅色带/细分隔线上。
+  // 网格容量（列×行）是硬上限：放不下时先收回留白，再放不下则只预览能放下的部分并标记溢出，
+  // 绝不把图标排到工作区以外。
   function computeLayout() {
     var g = computeGroups();
     var grid = scan.grid;
     var C = Math.max(1, grid.cols);
     var R = Math.max(1, grid.rows);
     var order = activeOrder();
-    var gapCells = state.gap === 'loose' ? 1 : 0; // 留白模式：组与组之间在流里空一格
+    var cells = C * R;
 
-    var seq = []; // 每格 {it, rule, gi}；null 表示故意留出的空格
-    order.forEach(function (rid, gi) {
-      var arr = g.groups[rid] || [];
-      if (!arr.length) return;
-      if (seq.length && gapCells) {
-        for (var k = 0; k < gapCells; k++) seq.push(null);
-      }
-      arr.forEach(function (it) { seq.push({ it: it, rule: rid, gi: gi }); });
-    });
+    function buildSeq(gapCells) {
+      var seq = []; // 每格 {it, rule, gi}；null 表示故意留出的空格
+      order.forEach(function (rid, gi) {
+        var arr = g.groups[rid] || [];
+        if (!arr.length) return;
+        if (seq.length && gapCells) {
+          for (var k = 0; k < gapCells; k++) seq.push(null);
+        }
+        arr.forEach(function (it) { seq.push({ it: it, rule: rid, gi: gi }); });
+      });
+      return seq;
+    }
+
+    var seq = buildSeq(state.gap === 'loose' ? 1 : 0);
+    if (seq.length > cells && state.gap === 'loose') seq = buildSeq(0);
+    var overflow = seq.length > cells;
+    if (overflow) seq = seq.slice(0, cells);
 
     var pos = new Map();
     var first = new Map();
     var alt = {};
     var segments = [];
-    var cols = Math.max(1, Math.ceil(seq.length / R));
+    var cols = Math.max(1, Math.min(C, Math.ceil(seq.length / R)));
 
     for (var c = 0; c < cols; c++) {
       var open = null;
@@ -314,8 +328,8 @@
       pos: pos, groups: g.groups, ruleOf: g.ruleOf, segments: segments,
       first: first, alt: alt, order: order, cols: cols,
       rows: Math.min(R, Math.max(1, seq.length)),
-      overflow: cols > C, count: seq.length,
-      gridCols: C, gridRows: R
+      overflow: overflow, count: seq.length,
+      gridCols: C, gridRows: R, capacity: cells
     };
   }
 
@@ -326,6 +340,7 @@
     clearFocus();
     if (!scan) return;
     var L = computeLayout();
+    lastLayout = L;
     var W = canvas.clientWidth || 1036;
     var P = 8;
     var scale = (W - 2 * P) / scan.work.w;
@@ -420,8 +435,11 @@
       var p;
       if (before) {
         p = beforePos[it.id] || it;
+        // 「整理前」也夹在工作区内，桌面缩放后旧位置不会画到画布外
+        var bx = Math.max(0, Math.min(Math.max(0, scan.work.w - scan.grid.cw), p.x));
+        var by = Math.max(0, Math.min(Math.max(0, scan.work.h - scan.grid.ch), p.y));
         el.dataset.rule = '';
-        el.style.transform = 'translate3d(' + X(p.x).toFixed(2) + 'px,' + Y(p.y).toFixed(2) + 'px,0)';
+        el.style.transform = 'translate3d(' + X(bx).toFixed(2) + 'px,' + Y(by).toFixed(2) + 'px,0)';
       } else {
         p = L.pos.get(it.id) || it;
         el.dataset.rule = p.rule || '';
@@ -447,21 +465,26 @@
 
   function syncActions() {
     var isDone = state.applied && state.appliedSig === stateSig();
+    var over = !!(lastLayout && lastLayout.overflow);
     app.classList.toggle('is-applied', isDone);
     app.classList.toggle('is-busy', state.busy);
     ctaBtn.classList.toggle('is-done', isDone);
-    ctaBtn.disabled = state.busy || isDone || !ITEMS.length;
+    ctaBtn.disabled = state.busy || isDone || !ITEMS.length || over;
     ctaBtn.innerHTML = state.busy
       ? '<span>正在整理…</span>'
       : isDone
         ? icon('check', 15, 2.3) + '<span>已整理</span>'
-        : '<span>就按这样整理</span>';
+        : over
+          ? '<span>网格放不下</span>'
+          : '<span>就按这样整理</span>';
     undoBtn.disabled = state.busy || !(state.applied || state.canUndo);
     var note;
-    if (barFlash) {
-      note = barFlash;
-    } else if (!scan) {
+    if (!scan) {
       note = '正在读取桌面…';
+    } else if (over) {
+      note = '当前网格只有 ' + lastLayout.gridCols + ' 列 × ' + lastLayout.gridRows + ' 行，放不下 ' + ITEMS.length + ' 个图标。请把桌面图标调小一些，或减少桌面上的图标。';
+    } else if (barFlash) {
+      note = barFlash;
     } else if (isDone) {
       note = '桌面已按现在的顺序摆好。';
     } else if (state.applied) {
@@ -830,6 +853,69 @@
     state.busy = false;
   }
 
+  // ── 桌面变化监听：缩放、分辨率、图标大小、自动排列、图标增减 ──────
+  function metricSig(m) {
+    if (!m || !m.work || !m.grid) return '';
+    var g = m.grid, w = m.work;
+    return [w.w, w.h, g.cw, g.ch, g.ox, g.oy, g.cols, g.rows, m.total,
+      m.autoArrange ? 1 : 0, m.snapToGrid ? 1 : 0].join('|');
+  }
+
+  function scanSig(s) {
+    if (!s) return '';
+    return metricSig({ work: s.work, grid: s.grid, total: s.total, autoArrange: s.autoArrange, snapToGrid: s.snapToGrid });
+  }
+
+  async function autoRescan(msg) {
+    if (state.busy) return false;
+    state.busy = true;
+    barFlash = '';
+    paint();
+    try {
+      var data = await invoke('scan_desktop');
+      setScan(data);
+      state.applied = false;
+      state.appliedSig = '';
+      rebuildIcons();
+      syncStrip();
+      renderRules();
+      barFlash = msg || WATCH_MSG;
+      paint();
+      announce(barFlash);
+      return true;
+    } catch (err) {
+      state.busy = false;
+      barFlash = '刷新失败：' + errText(err);
+      paint();
+      return false;
+    }
+  }
+
+  async function checkDesktop(msg) {
+    if (!scan || state.busy || applying || metricsBusy) return false;
+    metricsBusy = true;
+    try {
+      var m = await invoke('desk_metrics');
+      metricsBusy = false;
+      if (!scan || state.busy || applying) return false;
+      if (metricSig(m) === scanSig(scan)) return false;
+      return await autoRescan(msg);
+    } catch (err) {
+      metricsBusy = false;
+      return false;
+    }
+  }
+
+  function startWatch() {
+    window.setInterval(function () {
+      if (document.hidden || drag) return;
+      checkDesktop(WATCH_MSG);
+    }, 900);
+    ['focus', 'visibilitychange'].forEach(function (ev) {
+      window.addEventListener(ev, function () { if (!document.hidden) checkDesktop(WATCH_MSG); });
+    });
+  }
+
   async function doRefresh() {
     if (state.busy) return;
     state.busy = true;
@@ -856,16 +942,52 @@
   }
 
   async function doApply() {
-    if (state.busy || !scan || !ITEMS.length) return;
+    if (state.busy || applying || !scan || !ITEMS.length) return;
+    applying = true;
+    try {
+      await doApplyInner();
+    } finally {
+      applying = false;
+    }
+  }
+
+  async function doApplyInner() {
+    // 桌面网格可能刚变化（缩放 / 分辨率 / 图标大小）：先用最新网格核对一遍，避免拿旧网格把图标摆出屏幕
+    try {
+      var m = await invoke('desk_metrics');
+      if (metricSig(m) !== scanSig(scan)) {
+        await autoRescan('桌面网格刚发生变化，已按新的网格刷新预览，请确认后再点整理。');
+        return;
+      }
+    } catch (err) { /* 取不到指标时继续用已有扫描；后端仍会逐项校验是否越界 */ }
+
     var L = computeLayout();
+    lastLayout = L;
+    if (L.overflow) {
+      barFlash = '当前网格放不下全部图标，请把桌面图标调小一些，或减少桌面上的图标。';
+      paint();
+      announce(barFlash);
+      return;
+    }
+    var grid = scan.grid, work = scan.work;
     var moves = [];
+    var outOfBounds = 0;
     activeOrder().forEach(function (rid) {
       (L.groups[rid] || []).forEach(function (it) {
         var p = L.pos.get(it.id);
-        if (p) moves.push({ index: it.index, name: it.name, x: Math.round(p.x), y: Math.round(p.y) });
+        if (!p) return;
+        var x = Math.round(p.x), y = Math.round(p.y);
+        if (x < 0 || y < 0 || x + grid.cw > work.w || y + grid.ch > work.h) { outOfBounds++; return; }
+        moves.push({ index: it.index, name: it.name, x: x, y: y });
       });
     });
     if (!moves.length) return;
+    if (outOfBounds > 0) {
+      barFlash = '有 ' + outOfBounds + ' 个图标的目标位置会超出屏幕，已取消整理，请重新扫描后再试。';
+      paint();
+      announce(barFlash);
+      return;
+    }
 
     state.busy = true;
     barFlash = '';
@@ -1058,6 +1180,7 @@
     syncStrip();
     renderRules();
     paint();
+    startWatch();
     lastW = canvas.clientWidth;
     if (window.ResizeObserver) {
       new ResizeObserver(function () {

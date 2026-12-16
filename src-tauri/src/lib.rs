@@ -2,7 +2,7 @@ mod desktop;
 mod icons;
 mod win32;
 
-use desktop::{ApplyOut, MoveIn, SavedSnapshot, ScanOut, SnapItem, UndoOut};
+use desktop::{ApplyOut, MetricsOut, MoveIn, SavedSnapshot, ScanOut, UndoOut};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Manager, State};
@@ -20,16 +20,9 @@ fn default_snapshot_file() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("DeskSort").join("snapshot.json"))
 }
 
-fn snapshot_to_items(snap: &SavedSnapshot) -> Vec<SnapItem> {
-    snap.items
-        .iter()
-        .map(|it| SnapItem {
-            index: it.index,
-            name: it.name.clone(),
-            x: it.x,
-            y: it.y,
-        })
-        .collect()
+fn snapshot_to_items(snap: &SavedSnapshot, grid: &desktop::GridOut, work: &desktop::WorkOut) -> Vec<desktop::SnapItem> {
+    // 桌面缩放或改分辨率后，把快照位置换算到当前网格并夹在工作区内，预览里的“整理前”也不会飞出屏幕
+    desktop::mapped_snapshot_items(snap, grid, work)
 }
 
 impl Core {
@@ -50,7 +43,7 @@ impl Core {
         if let Ok(guard) = self.snapshot.lock() {
             if let Some(snap) = guard.as_ref() {
                 out.can_undo = true;
-                out.undo_snapshot = Some(snapshot_to_items(snap));
+                out.undo_snapshot = Some(snapshot_to_items(snap, &out.grid, &out.work));
             }
         }
         Ok(out)
@@ -102,6 +95,11 @@ fn scan_desktop(state: State<'_, AppState>) -> Result<ScanOut, String> {
 }
 
 #[tauri::command]
+fn desk_metrics() -> Result<MetricsOut, String> {
+    desktop::metrics()
+}
+
+#[tauri::command]
 fn apply_layout(state: State<'_, AppState>, moves: Vec<MoveIn>) -> Result<ApplyOut, String> {
     state.core.apply(&moves)
 }
@@ -125,13 +123,18 @@ pub fn self_test_roundtrip() -> Result<String, String> {
     }
     let grid = before.grid;
     let mut moves = Vec::new();
-    for it in before.items.iter().filter(|it| it.kind != "sys").take(8) {
-        let cx = (it.x - grid.ox) / grid.cw;
-        let cy = (it.y - grid.oy) / grid.ch;
+    for it in before
+        .items
+        .iter()
+        .filter(|it| it.kind != "sys" && it.x + grid.cw <= before.work.w && it.y + grid.ch <= before.work.h)
+        .take(8)
+    {
+        let cx = ((it.x - grid.ox) / grid.cw).clamp(0, grid.cols - 1);
+        let cy = ((it.y - grid.oy) / grid.ch).clamp(0, grid.rows - 1);
         moves.push(desktop::MoveIn {
             index: it.index,
             name: it.name.clone(),
-            x: grid.ox + (cx + 9) * grid.cw,
+            x: grid.ox + (cx + 9).min(grid.cols - 1) * grid.cw,
             y: grid.oy + cy * grid.ch,
         });
     }
@@ -193,13 +196,18 @@ pub fn self_test_flow() -> Result<String, String> {
     }
     let grid = before.grid;
     let mut moves = Vec::new();
-    for it in before.items.iter().filter(|it| it.kind != "sys").take(6) {
-        let cx = (it.x - grid.ox) / grid.cw;
-        let cy = (it.y - grid.oy) / grid.ch;
+    for it in before
+        .items
+        .iter()
+        .filter(|it| it.kind != "sys" && it.x + grid.cw <= before.work.w && it.y + grid.ch <= before.work.h)
+        .take(6)
+    {
+        let cx = ((it.x - grid.ox) / grid.cw).clamp(0, grid.cols - 1);
+        let cy = ((it.y - grid.oy) / grid.ch).clamp(0, grid.rows - 1);
         moves.push(desktop::MoveIn {
             index: it.index,
             name: it.name.clone(),
-            x: grid.ox + (cx + 9) * grid.cw,
+            x: grid.ox + (cx + 9).min(grid.cols - 1) * grid.cw,
             y: grid.oy + cy * grid.ch,
         });
     }
@@ -253,7 +261,7 @@ pub fn self_test_flow() -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState { core: Core::new() })
-        .invoke_handler(tauri::generate_handler![scan_desktop, apply_layout, undo_layout])
+        .invoke_handler(tauri::generate_handler![scan_desktop, desk_metrics, apply_layout, undo_layout])
         .setup(|app| {
             #[cfg(target_os = "windows")]
             {

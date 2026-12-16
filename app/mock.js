@@ -6,7 +6,16 @@ window.__MOCK_SCAN__ = {"work":{"w":2560,"h":1380},"grid":{"cw":93,"ch":125,"ox"
   var cur, snap, undoGrid;
   function reset() { cur = JSON.parse(JSON.stringify(window.__MOCK_SCAN__)); snap = null; undoGrid = null; }
   reset();
+  window.__mockSetDesktop = function (patch) {
+    if (patch.work) cur.work = patch.work;
+    if (patch.grid) cur.grid = patch.grid;
+    if (typeof patch.autoArrange === 'boolean') cur.autoArrange = patch.autoArrange;
+    if (typeof patch.total === 'number') cur.total = patch.total;
+  };
   window.__mockInvoke = function (cmd, args) {
+    if (cmd === 'desk_metrics') {
+      return delay({ work: cur.work, grid: cur.grid, autoArrange: cur.autoArrange, snapToGrid: cur.snapToGrid, total: cur.total }, 40);
+    }
     if (cmd === 'scan_desktop') {
       var out = JSON.parse(JSON.stringify(cur));
       out.undoSnapshot = snap ? snap.map(function (s) { return { index: s.index, name: s.name, x: s.x, y: s.y }; }) : null;
@@ -17,8 +26,8 @@ window.__MOCK_SCAN__ = {"work":{"w":2560,"h":1380},"grid":{"cw":93,"ch":125,"ox"
       var moves = (args && args.moves) || [];
       var before = cur.items.map(function (it) { return { index: it.index, name: it.name, x: it.x, y: it.y }; });
       var wasAuto = cur.autoArrange;
-      // 真实桌面：自动排列开着时网格原点在 (0,0) 附近；关掉后原点会漂到 (17,2)
-      var tg = wasAuto ? { cw: 93, ch: 125, ox: 17, oy: 2, cols: 28, rows: 11 } : cur.grid;
+      // 关掉自动排列后网格原点可能有小幅漂移；这里沿用当前网格（缩放/分辨率变化也能正确吸附）
+      var tg = cur.grid;
       var moved = moves.map(function (m) {
         var nx = tg.ox + Math.round((m.x - tg.ox) / tg.cw) * tg.cw;
         var ny = tg.oy + Math.round((m.y - tg.oy) / tg.ch) * tg.ch;

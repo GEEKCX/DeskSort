@@ -65,6 +65,17 @@ pub struct SnapItem {
     pub y: i32,
 }
 
+/// 轻量桌面指标：不读名称与图标，供前端轮询桌面缩放 / 分辨率 / 图标大小是否变化。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MetricsOut {
+    pub work: WorkOut,
+    pub grid: GridOut,
+    pub auto_arrange: bool,
+    pub snap_to_grid: bool,
+    pub total: usize,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanOut {
@@ -113,10 +124,24 @@ pub struct SavedItem {
     pub y: i32,
 }
 
+/// 快照拍摄时的网格；桌面缩放 / 改分辨率后撤销时按「第几列第几行」映射回新网格。
+#[derive(Serialize, Deserialize, Clone, Copy)]
+pub struct SavedGrid {
+    pub cw: i32,
+    pub ch: i32,
+    pub ox: i32,
+    pub oy: i32,
+    pub cols: i32,
+    pub rows: i32,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SavedSnapshot {
     pub originally_auto: bool,
     pub items: Vec<SavedItem>,
+    /// 旧版本快照没有这一项，缺省时按原始像素位置恢复并夹回工作区
+    #[serde(default)]
+    pub grid: Option<SavedGrid>,
 }
 
 // ── 桌面列表视图封装 ─────────────────────────────────────────────────
@@ -397,6 +422,101 @@ fn mode_of(values: impl Iterator<Item = i32>) -> i32 {
     best
 }
 
+// ── 网格推导 ─────────────────────────────────────────────────────────
+
+/// 网格容量只算完整落在工作区里的格子，保证最右一列、最下一行不会伸出屏幕。
+fn grid_from(work: &RECT, cw: i32, ch: i32, ox: i32, oy: i32) -> GridOut {
+    let w = work.right - work.left;
+    let h = work.bottom - work.top;
+    let cols = if w > ox { ((w - ox) / cw).max(1) } else { 1 };
+    let rows = if h > oy { ((h - oy) / ch).max(1) } else { 1 };
+    GridOut { cw, ch, ox, oy, cols, rows }
+}
+
+/// 按工作区相对坐标反推网格原点（众数）。
+fn infer_origin(cw: i32, ch: i32, rel: &[(i32, i32)]) -> (i32, i32) {
+    if rel.is_empty() {
+        return (0, 0);
+    }
+    let ox = mode_of(rel.iter().map(|p| p.0.rem_euclid(cw)));
+    let oy = mode_of(rel.iter().map(|p| p.1.rem_euclid(ch)));
+    (ox, oy)
+}
+
+unsafe fn current_grid(d: &Desktop, cw: i32, ch: i32) -> GridOut {
+    let n = d.count().max(0);
+    let mut rel: Vec<(i32, i32)> = Vec::new();
+    for i in 0..n {
+        let p = d.pos(i);
+        let sx = p.x + d.origin.x;
+        let sy = p.y + d.origin.y;
+        if sx >= d.work.left && sy >= d.work.top && sx < d.work.right && sy < d.work.bottom {
+            rel.push((sx - d.work.left, sy - d.work.top));
+        }
+    }
+    let (ox, oy) = infer_origin(cw, ch, &rel);
+    grid_from(&d.work, cw, ch, ox, oy)
+}
+
+fn as_saved_grid(g: &GridOut) -> SavedGrid {
+    SavedGrid { cw: g.cw, ch: g.ch, ox: g.ox, oy: g.oy, cols: g.cols, rows: g.rows }
+}
+
+/// 把快照里的旧位置换算到当前网格：同一格（列、行）在新网格上的位置；
+/// 网格没变时保持原像素位置；无论怎样都保证落在当前工作区内，绝不飞出屏幕。
+fn remap_pos(x: i32, y: i32, old: Option<&SavedGrid>, cur: &GridOut, work_w: i32, work_h: i32) -> (i32, i32) {
+    let mut nx = x;
+    let mut ny = y;
+    if let Some(sg) = old {
+        if sg.cw > 0 && sg.ch > 0 && (sg.cw != cur.cw || sg.ch != cur.ch || sg.ox != cur.ox || sg.oy != cur.oy) {
+            let c = ((x - sg.ox) as f64 / sg.cw as f64).round() as i32;
+            let r = ((y - sg.oy) as f64 / sg.ch as f64).round() as i32;
+            let c = c.max(0).min(cur.cols - 1);
+            let r = r.max(0).min(cur.rows - 1);
+            nx = cur.ox + c * cur.cw;
+            ny = cur.oy + r * cur.ch;
+        }
+    }
+    let max_x = (work_w - 1).max(0);
+    let max_y = (work_h - 1).max(0);
+    (nx.clamp(0, max_x), ny.clamp(0, max_y))
+}
+
+/// 供预览展示的「整理前位置」：按当前网格换算并夹在工作区内。
+pub fn mapped_snapshot_items(snap: &SavedSnapshot, cur: &GridOut, work: &WorkOut) -> Vec<SnapItem> {
+    let sg = snap.grid.as_ref();
+    snap.items
+        .iter()
+        .map(|it| {
+            let (x, y) = remap_pos(it.x, it.y, sg, cur, work.w, work.h);
+            SnapItem { index: it.index, name: it.name.clone(), x, y }
+        })
+        .collect()
+}
+
+// ── 轻量指标（前端轮询）─────────────────────────────────────────────
+
+pub fn metrics() -> Result<MetricsOut, String> {
+    unsafe {
+        let d = Desktop::open()?;
+        let n = d.count();
+        if n < 0 {
+            return Err("读取桌面图标数量失败".into());
+        }
+        let style = d.style();
+        let (cw, ch) = d.spacing();
+        let (cw, ch) = (cw.max(1), ch.max(1));
+        let grid = current_grid(&d, cw, ch);
+        Ok(MetricsOut {
+            work: WorkOut { w: d.work.right - d.work.left, h: d.work.bottom - d.work.top },
+            grid,
+            auto_arrange: (style & LVS_AUTOARRANGE) != 0,
+            snap_to_grid: (d.ext_style() & LVS_EX_SNAPTOGRID) != 0,
+            total: n as usize,
+        })
+    }
+}
+
 // ── 扫描桌面 ─────────────────────────────────────────────────────────
 
 pub fn scan() -> Result<ScanOut, String> {
@@ -475,19 +595,13 @@ pub fn scan() -> Result<ScanOut, String> {
         }
 
         // 反推网格原点（相对于工作区）
-        let (ox, oy) = if items.is_empty() {
-            (0, 0)
-        } else {
-            let ox = mode_of(items.iter().map(|it| it.x.rem_euclid(cw)));
-            let oy = mode_of(items.iter().map(|it| it.y.rem_euclid(ch)));
-            (ox, oy)
-        };
-        let cols = if work.right - work.left > ox { (work.right - work.left - 1 - ox) / cw + 1 } else { 1 };
-        let rows = if work.bottom - work.top > oy { (work.bottom - work.top - 1 - oy) / ch + 1 } else { 1 };
+        let rel: Vec<(i32, i32)> = items.iter().map(|it| (it.x, it.y)).collect();
+        let (ox, oy) = infer_origin(cw, ch, &rel);
+        let grid = grid_from(&work, cw, ch, ox, oy);
 
         Ok(ScanOut {
             work: WorkOut { w: work.right - work.left, h: work.bottom - work.top },
-            grid: GridOut { cw, ch, ox, oy, cols: cols.max(1), rows: rows.max(1) },
+            grid,
             auto_arrange,
             snap_to_grid,
             total: n as usize,
@@ -523,6 +637,14 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
 
         let work = d.work;
         let origin = d.origin;
+        let work_w = work.right - work.left;
+        let work_h = work.bottom - work.top;
+        // 目标位置必须完整落在工作区内：宁可拒绝，也不把图标摆到屏幕外面去
+        for m in moves {
+            if m.x < 0 || m.y < 0 || m.x + cw > work_w || m.y + ch > work_h {
+                return Err(format!("「{}」的目标位置会超出桌面可用区域，请重新扫描后再整理", m.name));
+            }
+        }
         let style = d.style();
         let was_auto = (style & LVS_AUTOARRANGE) != 0;
 
@@ -533,7 +655,7 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
         }
 
         // 关掉自动排列后位置会重新吸附，等稳定后再拍快照
-        let mut snapshot = SavedSnapshot { originally_auto: was_auto, items: Vec::new() };
+        let mut snapshot = SavedSnapshot { originally_auto: was_auto, items: Vec::new(), grid: None };
         for i in 0..n {
             let p = d.pos(i);
             let nm = d.name(i);
@@ -544,6 +666,15 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
                 y: p.y + origin.y - work.top,
             });
         }
+        // 记下拍快照时的网格，缩放 / 改分辨率后撤销时按列行映射回新网格
+        let snap_rel: Vec<(i32, i32)> = snapshot
+            .items
+            .iter()
+            .filter(|s| s.x >= 0 && s.y >= 0 && s.x + cw <= work_w && s.y + ch <= work_h)
+            .map(|s| (s.x, s.y))
+            .collect();
+        let (s_ox, s_oy) = infer_origin(cw, ch, &snap_rel);
+        snapshot.grid = Some(as_saved_grid(&grid_from(&work, cw, ch, s_ox, s_oy)));
 
         for m in moves {
             let lvx = work.left + m.x - origin.x;
@@ -593,6 +724,12 @@ pub fn restore(snap: &SavedSnapshot) -> Result<usize, String> {
         }
         let work = d.work;
         let origin = d.origin;
+        let (cw, ch) = d.spacing();
+        let (cw, ch) = (cw.max(1), ch.max(1));
+        let work_w = work.right - work.left;
+        let work_h = work.bottom - work.top;
+        // 当前网格（缩放 / 分辨率 / 图标大小可能已经不同于整理时）
+        let cur = current_grid(&d, cw, ch);
 
         // 索引优先，名字兜底（桌面顺序可能已变）
         let mut by_name: HashMap<String, i32> = HashMap::new();
@@ -608,8 +745,9 @@ pub fn restore(snap: &SavedSnapshot) -> Result<usize, String> {
                 by_name.get(&it.name).copied()
             };
             if let Some(idx) = idx {
-                let lvx = work.left + it.x - origin.x;
-                let lvy = work.top + it.y - origin.y;
+                let (x, y) = remap_pos(it.x, it.y, snap.grid.as_ref(), &cur, work_w, work_h);
+                let lvx = work.left + x - origin.x;
+                let lvy = work.top + y - origin.y;
                 if d.set_pos(idx, lvx, lvy) {
                     restored += 1;
                 }
@@ -623,5 +761,51 @@ pub fn restore(snap: &SavedSnapshot) -> Result<usize, String> {
             std::thread::sleep(std::time::Duration::from_millis(180));
         }
         Ok(restored)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(w: i32, h: i32) -> RECT {
+        RECT { left: 0, top: 0, right: w, bottom: h }
+    }
+
+    #[test]
+    fn grid_capacity_only_counts_full_cells() {
+        // 150% DPI、任务栏 60 的真实工作区：最右一列、最下一行都必须完整落在工作区内
+        let g = grid_from(&rect(2560, 1380), 93, 136, 13, 2);
+        assert_eq!((g.cols, g.rows), (27, 10));
+        assert!(g.ox + (g.cols - 1) * g.cw + g.cw <= 2560);
+        assert!(g.oy + (g.rows - 1) * g.ch + g.ch <= 1380);
+
+        let g2 = grid_from(&rect(2560, 1380), 93, 125, 0, 5);
+        assert_eq!((g2.cols, g2.rows), (27, 11));
+        assert!(g2.ox + (g2.cols - 1) * g2.cw + g2.cw <= 2560);
+        assert!(g2.oy + (g2.rows - 1) * g2.ch + g2.ch <= 1380);
+    }
+
+    #[test]
+    fn remap_keeps_same_cell_when_scaled() {
+        let old = SavedGrid { cw: 93, ch: 125, ox: 0, oy: 5, cols: 27, rows: 11 };
+        let cur = GridOut { cw: 124, ch: 167, ox: 0, oy: 0, cols: 20, rows: 6 };
+        let (x, y) = remap_pos(4 * 93, 5 + 3 * 125, Some(&old), &cur, 2560, 1380);
+        assert_eq!((x, y), (4 * 124, 3 * 167));
+
+        // 旧位置在最后一列 / 最后一行之外时夹进新网格
+        let (x, y) = remap_pos(27 * 93, 5 + 12 * 125, Some(&old), &cur, 2560, 1380);
+        assert_eq!((x, y), (19 * 124, 5 * 167));
+    }
+
+    #[test]
+    fn remap_unchanged_grid_keeps_pixels_and_clamps_into_screen() {
+        let cur = GridOut { cw: 93, ch: 125, ox: 0, oy: 5, cols: 27, rows: 11 };
+        assert_eq!(remap_pos(372, 505, None, &cur, 2560, 1380), (372, 505));
+        assert_eq!(remap_pos(-200, 5000, None, &cur, 2560, 1380), (0, 1379));
+
+        let old = SavedGrid { cw: 93, ch: 125, ox: 0, oy: 5, cols: 27, rows: 11 };
+        // 网格相同不做换算，保留原像素（包括贴着底边、标签被任务栏压住的用户原位置）
+        assert_eq!(remap_pos(0, 1362, Some(&old), &cur, 2560, 1380), (0, 1362));
     }
 }
