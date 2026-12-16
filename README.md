@@ -27,10 +27,12 @@
 
 前往 [Releases](https://github.com/yuanshipoem/DeskSort/releases) 下载：
 
-- **`DeskSort_0.1.2_x64-setup.exe`**：NSIS 安装包（推荐），按向导安装即可。
-- **`DeskSort_0.1.2_x64-portable.exe`**：绿色免安装单文件，双击即用。
+- **`DeskSort_0.1.3_x64-setup.exe`**：NSIS 安装包（推荐），按向导安装即可。
+- **`DeskSort_0.1.3_x64-portable.exe`**：绿色免安装单文件，双击即用。
 
 系统要求：Windows 10 1809 及以上 / Windows 11（x64），WebView2 运行时（Windows 11 已自带；Windows 10 如缺失，安装包会自动安装）。
+
+安装包已中文化（简体中文 / English 双语，按系统语言自动选择，不弹语言选择框）。检测到已安装旧版时会提供「直接升级（保留排序规则与数据）/ 卸载后重装」选项；升级安装不会被清除排序规则、设置与快照，装完默认直接启动桌序。
 
 ## 使用说明
 
@@ -103,5 +105,5 @@ docs/screenshots/       README 截图
 ## 致谢与许可
 
 - 制作者：**tony·黄**
-- 版本：v0.1.2
+- 版本：v0.1.3
 - 许可：[MIT](LICENSE)
