@@ -60,6 +60,18 @@
   var RULE_GLYPH = { sys: 'monitor', folder: 'folder', app: 'apps', doc: 'doc', media: 'image', pack: 'archive', other: 'other', note: 'note', data: 'data' };
   var KIND_GLYPH = { sys: 'monitor', folder: 'folder', app: 'apps', doc: 'doc', media: 'image', pack: 'archive', note: 'note', data: 'data', other: 'other' };
 
+  // 规则分类色板：CSS 变量是唯一来源，色带 / 图例 / 左栏图标共用同一份，
+  // 形成「颜色即分类」的视觉记忆。这里在 DOM 就绪后读取一次缓存。
+  var RULE_KEYS = ['sys', 'folder', 'app', 'doc', 'media', 'pack', 'other', 'note', 'data'];
+  var RULE_COLOR = {};
+  (function loadRuleColors() {
+    var cs = getComputedStyle(document.documentElement);
+    RULE_KEYS.forEach(function (k) {
+      var v = cs.getPropertyValue('--r-' + k).trim();
+      if (v) RULE_COLOR[k] = v;
+    });
+  })();
+
   var ADD_TPL = [
     { id: 'note', title: '文本与笔记', desc: '.txt / .md 的零散笔记' },
     { id: 'data', title: '表格与数据', desc: '.csv 表格文件' }
@@ -98,6 +110,10 @@
   var addBtn = document.getElementById('addBtn');
   var pop = document.getElementById('pop');
   var canvas = document.getElementById('canvas');
+  var surface = document.getElementById('surface');
+  var legendEl = document.getElementById('legend');
+  var legendRows = document.getElementById('legendRows');
+  var legendFoot = document.getElementById('legendFoot');
   var stampTime = document.getElementById('stampTime');
   var viewToggle = document.getElementById('viewToggle');
   var tglBefore = document.getElementById('tglBefore');
@@ -115,8 +131,45 @@
   var drag = null;
   var lastW = -1;
   var barFlash = '';
-  var emptyTip = null;
+  var stateTip = null;
+
+  // 插画式状态提示：空桌面 / 网格放不下。纯装饰，pointer-events 由 CSS 关闭。
+  var TIP_ART_EMPTY = '<svg class="tip-art" viewBox="0 0 76 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="8" y="10" width="60" height="44" rx="4"/>' +
+    '<rect x="14" y="16" width="11" height="13" rx="2" stroke-dasharray="3 3"/>' +
+    '<rect x="32" y="16" width="11" height="13" rx="2" stroke-dasharray="3 3"/>' +
+    '<rect x="50" y="16" width="12" height="13" rx="2" stroke-dasharray="3 3"/>' +
+    '<path d="M20 42h36M20 47h24"/>' +
+    '<circle cx="38" cy="30" r="9" class="accent" stroke-width="1.4"/>' +
+    '<path d="M38 26v8M34 30h8" class="accent" stroke-width="1.4"/>' +
+    '</svg>';
+  var TIP_ART_OVERFLOW = '<svg class="tip-art" viewBox="0 0 76 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="8" y="12" width="38" height="40" rx="3"/>' +
+    '<rect x="13" y="17" width="8" height="8" rx="1.5"/><rect x="24" y="17" width="8" height="8" rx="1.5"/><rect x="35" y="17" width="7" height="8" rx="1.5"/>' +
+    '<rect x="13" y="28" width="8" height="8" rx="1.5"/><rect x="24" y="28" width="8" height="8" rx="1.5"/><rect x="35" y="28" width="7" height="8" rx="1.5"/>' +
+    '<rect x="13" y="39" width="8" height="8" rx="1.5"/><rect x="24" y="39" width="8" height="8" rx="1.5"/><rect x="35" y="39" width="7" height="8" rx="1.5"/>' +
+    '<rect x="53" y="17" width="13" height="11" rx="2" class="accent" stroke-dasharray="3 2"/>' +
+    '<path d="M59.5 32v7M56 36l3.5 3 3.5-3" class="accent"/>' +
+    '</svg>';
+
+  function ensureStateTip() {
+    if (stateTip) return stateTip;
+    stateTip = document.createElement('div');
+    stateTip.className = 'state-tip';
+    stateTip.innerHTML = '<div class="tip-inner"><span class="tip-art-slot"></span><span class="tip-title"></span><span class="tip-sub"></span></div>';
+    canvas.appendChild(stateTip);
+    return stateTip;
+  }
+  function showStateTip(kind, title, sub) {
+    var t = ensureStateTip();
+    t.className = 'state-tip is-on' + (kind === 'overflow' ? ' is-overflow' : '');
+    t.querySelector('.tip-art-slot').innerHTML = kind === 'overflow' ? TIP_ART_OVERFLOW : TIP_ART_EMPTY;
+    t.querySelector('.tip-title').textContent = title;
+    t.querySelector('.tip-sub').textContent = sub;
+  }
+  function hideStateTip() { if (stateTip) stateTip.classList.remove('is-on'); }
   var lastLayout = null;
+  var lastRuleColor = null;
   var applying = false;
   var metricsBusy = false;
   var WATCH_MSG = '检测到桌面图标大小、缩放或分辨率有变化，已按新的网格重新排好预览。';
@@ -185,11 +238,34 @@
 
   function subKey(it) { return (it.ext || '').toLowerCase(); }
 
+  // 把细分格式键翻译成人话：优先按「形态」（快捷方式 / 文件夹），再按常见格式中文名，
+  // 最后才退回大写扩展名。这样细分排序列表里不再是冷冰冰的 PDF、XLSX、LNK。
+  var SUB_LABEL_ZH = {
+    pdf: 'PDF 文档', doc: 'Word 文档', docx: 'Word 文档', wps: 'WPS 文档',
+    xls: 'Excel 表格', xlsx: 'Excel 表格', csv: 'CSV 表格', json: 'JSON 数据',
+    ppt: 'PPT 演示', pptx: 'PPT 演示', txt: '文本文档', md: 'Markdown 笔记',
+    jpg: 'JPG 图片', jpeg: 'JPG 图片', png: 'PNG 图片', gif: 'GIF 图片',
+    webp: 'WebP 图片', bmp: 'BMP 图片', svg: 'SVG 图片',
+    wav: 'WAV 音频', mp3: 'MP3 音频', flac: 'FLAC 音频', m4a: 'M4A 音频',
+    mp4: 'MP4 视频', mkv: 'MKV 视频', mov: 'MOV 视频',
+    zip: 'ZIP 压缩包', rar: 'RAR 压缩包', '7z': '7z 压缩包',
+    exe: 'EXE 程序', msi: 'MSI 安装包', bat: 'BAT 脚本', cmd: 'CMD 脚本'
+  };
   function subLabel(rid, key) {
-    if (key === 'lnk') return '快捷方式';
+    if (key === 'lnk') return rid === 'folder' ? '文件夹快捷方式' : '快捷方式';
     if (key === 'url') return '网址快捷方式';
     if (key === '') return rid === 'folder' ? '实体文件夹' : (rid === 'sys' ? '系统项' : '无扩展名');
+    if (SUB_LABEL_ZH[key]) return SUB_LABEL_ZH[key];
     return key.toUpperCase();
+  }
+
+  // 细分排序列表的可读小标题：把当前分段顺序念成人话，
+  // 例如「文件夹优先：文件夹快捷方式 → 实体文件夹」。
+  function subHeadline(rid, buckets) {
+    if (!buckets.length) return '';
+    var chain = buckets.map(function (b) { return subLabel(rid, b.key); }).join(' → ');
+    var lead = { folder: '文件夹优先', app: '启动快捷方式优先', sys: '系统项优先' }[rid];
+    return (lead ? lead + '：' : '先后顺序：') + chain;
   }
 
   function sortCfg(rid) {
@@ -341,15 +417,44 @@
     if (!scan) return;
     var L = computeLayout();
     lastLayout = L;
-    var W = canvas.clientWidth || 1036;
+    // 用 surface 的宽度作基准：聚焦模式下 canvas 会收缩居中，若用 canvas.clientWidth
+    // 会造成"画布越窄→缩放越小→画布更窄"的反馈震荡。
+    var surfW = (surface && surface.clientWidth ? surface.clientWidth : 840) - 32;
+    var W = surfW;
     var P = 8;
-    var scale = (W - 2 * P) / scan.work.w;
+    var before = state.view === 'before';
+
+    // 两种视图：
+    //  整理前 = 真实桌面比例（整块工作区等比缩放），保留"桌面到底什么样"的空间感；
+    //  整理后 = 聚焦视图，只把图标实际占用的块放大到画布，消除 85% 的空白。
+    // 两种模式都只改 scale 与原点的映射，图标/色带/标签统一走 X()/Y()，所见即所得不变。
+    lastRuleColor = RULE_COLOR;
+
+    var scale, viewW, viewH, baseX, baseY, focusW;
+    if (before) {
+      viewW = scan.work.w;
+      viewH = scan.work.h;
+      scale = (W - 2 * P) / viewW;
+      baseX = 0;
+      baseY = 0;
+      canvas.style.width = '100%';
+    } else {
+      viewW = Math.max(1, L.cols) * scan.grid.cw;
+      viewH = Math.max(1, L.rows) * scan.grid.ch;
+      // 聚焦：把图标块放大到接近画布宽度（留一点呼吸空间），但整体高度不超过 620px
+      scale = Math.min((W - 2 * P - 8) / viewW, 620 / viewH);
+      focusW = viewW * scale + 2 * P;
+      canvas.style.width = Math.ceil(focusW) + 'px';
+      // 图标块从桌面原点 (ox,oy) 起，聚焦时平移到画布左上角
+      baseX = scan.grid.ox;
+      baseY = scan.grid.oy;
+    }
     var cwPx = scan.grid.cw * scale;
     var chPx = scan.grid.ch * scale;
     var clamp = function (lo, hi, v) { return Math.max(lo, Math.min(hi, v)); };
 
-    var zoneFs = clamp(7.5, 9.5, cwPx * 0.23);
-    var iconFs = clamp(8, 10.5, cwPx * 0.255);
+    var zoneFs = clamp(8, 10, cwPx * 0.22);
+    var iconFs = clamp(9.5, 12, cwPx * 0.24);
     var chipH = zoneFs + 3.5;
     var iconLh = iconFs * 1.2;
     var igap = 2;
@@ -358,10 +463,10 @@
     var tileR = clamp(4, 9, tile * 0.28);
     var zdot = clamp(3, 4.5, zoneFs * 0.42);
 
-    var X = function (x) { return P + x * scale; };
-    var Y = function (y) { return P + y * scale; };
+    var X = function (x) { return P + (x - baseX) * scale; };
+    var Y = function (y) { return P + (y - baseY) * scale; };
 
-    canvas.style.height = Math.round(scan.work.h * scale + 2 * P) + 'px';
+    canvas.style.height = Math.round(viewH * scale + 2 * P) + 'px';
     canvas.style.setProperty('--cw', cwPx.toFixed(2) + 'px');
     canvas.style.setProperty('--tile', tile.toFixed(2) + 'px');
     canvas.style.setProperty('--tile-r', tileR.toFixed(2) + 'px');
@@ -370,7 +475,6 @@
     canvas.style.setProperty('--zdot', zdot.toFixed(2) + 'px');
     canvas.style.setProperty('--chip-h', chipH.toFixed(2) + 'px');
 
-    var before = state.view === 'before';
     var hasItems = ITEMS.length > 0;
 
     // 整块面板：刚好包住已用到的列与行
@@ -393,6 +497,7 @@
           var b = document.createElement('div');
           b.className = 'band' + (L.alt[seg.rule] ? ' alt' : '') + (seg.r0 > 0 ? ' sep' : '');
           b.dataset.rule = seg.rule;
+          b.style.setProperty('--rc', RULE_COLOR[seg.rule] || '');
           b.style.left = (seg.c * cwPx).toFixed(2) + 'px';
           b.style.top = (seg.r0 * chPx).toFixed(2) + 'px';
           b.style.width = cwPx.toFixed(2) + 'px';
@@ -409,11 +514,13 @@
           var el = document.createElement('div');
           el.className = 'zone-chip';
           el.dataset.rule = rid;
+          el.style.setProperty('--rc', RULE_COLOR[rid] || '');
           el.innerHTML = '<i></i><span>' + (RULES[rid].short || RULES[rid].name) + '</span>';
           var left = f.c * cwPx + 2.5;
           el.style.left = left.toFixed(2) + 'px';
           el.style.top = (f.r * chPx + 1.2).toFixed(2) + 'px';
-          el.style.maxWidth = Math.max(18, W - 2 - (X(scan.grid.ox) + left)).toFixed(2) + 'px';
+          var chipRight = (before ? W : (focusW || W)) - 2 - (X(scan.grid.ox) + left);
+          el.style.maxWidth = Math.max(18, chipRight).toFixed(2) + 'px';
           el.addEventListener('mouseenter', function () { if (state.view === 'after' && !drag) focusRule(rid); });
           el.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
           chipsEl.appendChild(el);
@@ -454,15 +561,14 @@
     });
 
     if (!hasItems) {
-      if (!emptyTip) {
-        emptyTip = document.createElement('div');
-        emptyTip.className = 'empty-tip';
-        canvas.appendChild(emptyTip);
-      }
-      emptyTip.textContent = state.busy ? '正在读取桌面图标…' : '桌面上暂时没有可整理的图标。';
-      emptyTip.style.display = 'grid';
-    } else if (emptyTip) {
-      emptyTip.style.display = 'none';
+      showStateTip('empty',
+        state.busy ? '正在读取桌面…' : '桌面空空如也',
+        state.busy ? '正在读取桌面图标，请稍候。' : '桌面上没有可整理的图标。把文件、快捷方式放上桌面，再来试试。');
+    } else if (L.overflow) {
+      showStateTip('overflow', '网格放不下',
+        '当前网格只有 ' + L.gridCols + ' 列 × ' + L.gridRows + ' 行，装不下 ' + ITEMS.length + ' 个图标。把桌面图标调小，或减少图标后再整理。');
+    } else {
+      hideStateTip();
     }
 
     app.classList.toggle('view-before', before);
@@ -470,6 +576,7 @@
   }
 
   function syncActions() {
+    renderLegend();
     var isDone = state.applied && state.appliedSig === stateSig();
     var over = !!(lastLayout && lastLayout.overflow);
     app.classList.toggle('is-applied', isDone);
@@ -484,6 +591,16 @@
           ? '<span>网格放不下</span>'
           : '<span>就按这样整理</span>';
     undoBtn.disabled = state.busy || !(state.applied || state.canUndo);
+    undoBtn.title = undoBtn.disabled
+      ? '撤销整理（Ctrl+Z）· 暂无可撤销的整理'
+      : '撤销整理，回到整理前的位置（Ctrl+Z）';
+    ctaBtn.title = state.busy
+      ? '正在整理，请稍候'
+      : isDone
+        ? '已按当前预览整理完成'
+        : over
+          ? '图标数超过网格容量，无法整理'
+          : '按当前预览把桌面图标排好';
     var note;
     if (!scan) {
       note = '正在读取桌面…';
@@ -515,7 +632,7 @@
       el.dataset.id = it.id;
       el.dataset.rule = '';
       el.dataset.sub = (it.ext || '').toLowerCase();
-      el.title = it.name + (it.ext ? ' · .' + it.ext : '');
+      el.title = it.name + (it.ext ? ' · .' + it.ext : '') + '（悬停色带或左侧规则可查看分组）';
       var inner;
       if (it.icon) {
         inner = '<img class="app-icon" alt="" draggable="false" src="' + it.icon + '">';
@@ -544,6 +661,33 @@
     canvas.appendChild(blockEl);
   }
 
+  function renderLegend() {
+    if (!legendRows) return;
+    var order = activeOrder();
+    var g = computeGroups();
+    legendRows.innerHTML = '';
+    order.forEach(function (rid) {
+      var meta = RULES[rid];
+      if (!meta) return;
+      var n = (g.groups[rid] || []).length;
+      var color = lastRuleColor && lastRuleColor[rid] || '#7E8479';
+      var row = document.createElement('div');
+      row.className = 'legend-row';
+      row.dataset.rule = rid;
+      if (!n) row.dataset.empty = '1';
+      row.innerHTML = '<i class="legend-dot" style="background:' + color + '"></i>' +
+        '<span class="legend-name">' + esc(meta.short || meta.name) + '</span>' +
+        '<span class="legend-num">' + n + '</span>';
+      row.addEventListener('mouseenter', function () { if (state.view === 'after' && !drag) focusRule(rid); });
+      row.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
+      legendRows.appendChild(row);
+    });
+    var total = ITEMS.length;
+    var cols = lastLayout ? lastLayout.cols : 0;
+    var rows = lastLayout ? lastLayout.rows : 0;
+    legendFoot.innerHTML = '共 <b>' + total + '</b> 个图标 · <b>' + cols + ' 列 × ' + rows + ' 行</b><br>先竖后横，填满一列再换下一列。';
+  }
+
   function focusRule(rid) {
     if (!rid || state.view === 'before') return;
     canvas.classList.add('focusing');
@@ -554,6 +698,7 @@
     }
     iconEls.forEach(function (el) { el.classList.toggle('is-hi', el.dataset.rule === rid); });
     ruleList.querySelectorAll('.rule').forEach(function (r) { r.classList.toggle('is-peer', r.dataset.id === rid); });
+    if (legendRows) legendRows.querySelectorAll('.legend-row').forEach(function (r) { r.classList.toggle('is-hi', r.dataset.rule === rid); });
   }
 
   function clearFocus() {
@@ -563,6 +708,7 @@
     }
     iconEls.forEach(function (el) { el.classList.remove('is-hi'); });
     ruleList.querySelectorAll('.rule.is-peer').forEach(function (r) { r.classList.remove('is-peer'); });
+    if (legendRows) legendRows.querySelectorAll('.legend-row.is-hi').forEach(function (r) { r.classList.remove('is-hi'); });
   }
 
   // ── 规则面板 ────────────────────────────────────────────────────
@@ -579,6 +725,7 @@
       var el = document.createElement('div');
       el.className = 'rule' + (open ? ' is-open' : '');
       el.dataset.id = rid;
+      el.style.setProperty('--rc', RULE_COLOR[rid] || '');
       var listText;
       if (items.length) {
         listText = '包含：' + items.map(function (i) { return i.name; }).join('、');
@@ -587,15 +734,15 @@
       }
       el.innerHTML =
         '<div class="rule-row">' +
-          '<span class="grip" title="拖动调整顺序" aria-hidden="true"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor"><circle cx="2.5" cy="3" r="1.3"/><circle cx="7.5" cy="3" r="1.3"/><circle cx="2.5" cy="8" r="1.3"/><circle cx="7.5" cy="8" r="1.3"/><circle cx="2.5" cy="13" r="1.3"/><circle cx="7.5" cy="13" r="1.3"/></svg></span>' +
+          '<span class="grip" title="第 ' + (idx + 1) + ' 优先级 · 拖动调整顺序" aria-hidden="true"><span class="grip-num">' + (idx + 1) + '</span></span>' +
           '<button class="rule-toggle" type="button" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + meta.name + '，' + items.length + ' 个图标，' + (open ? '收起设置' : '展开设置') + '">' +
             '<span class="rule-glyph">' + icon(RULE_GLYPH[rid], 18, 1.6) + '</span>' +
             '<span class="rule-text"><span class="rule-name">' + meta.name + '</span><span class="rule-cap">' + meta.cap + '</span></span>' +
             '<span class="rule-count">' + items.length + '</span>' +
           '</button>' +
           '<span class="rule-btns">' +
-            '<button class="mini up" type="button" aria-label="上移「' + meta.name + '」"' + (idx === 0 ? ' disabled' : '') + '>' + icon('chevUp', 13, 2) + '</button>' +
-            '<button class="mini down" type="button" aria-label="下移「' + meta.name + '」"' + (idx === order.length - 1 ? ' disabled' : '') + '>' + icon('chevDown', 13, 2) + '</button>' +
+            '<button class="mini up" type="button" aria-label="上移「' + meta.name + '」" title="提高「' + meta.name + '」优先级"' + (idx === 0 ? ' disabled' : '') + '>' + icon('chevUp', 13, 2) + '</button>' +
+            '<button class="mini down" type="button" aria-label="下移「' + meta.name + '」" title="降低「' + meta.name + '」优先级"' + (idx === order.length - 1 ? ' disabled' : '') + '>' + icon('chevDown', 13, 2) + '</button>' +
           '</span>' +
         '</div>' +
         '<div class="rule-extra">' +
@@ -605,6 +752,7 @@
           '</span>' + (meta.opt ? '<button class="link-danger" type="button" data-remove>移除规则</button>' : '') + '</div>' +
           (buckets.length > 1
             ? '<div class="extra-line sub-line"><span>细分顺序</span><button class="switch sub-sw" type="button" role="switch" aria-checked="' + (cfg.sub === false ? 'false' : 'true') + '" aria-label="' + meta.name + ' 先按细分格式排"><i></i></button><span class="sub-tip">' + (cfg.sub === false ? '已关闭，整组直接按上面的排法' : '先按这里的分段，再按名称或时间') + '</span></div>' +
+              '<div class="sub-headline' + (cfg.sub === false ? ' is-off' : '') + '">' + esc(subHeadline(rid, buckets)) + '</div>' +
               '<div class="sub-list' + (cfg.sub === false ? ' is-off' : '') + '" role="group" aria-label="' + meta.name + ' 细分顺序">' +
                 buckets.map(function (b, bi) {
                   return '<div class="sub-row" data-sub="' + esc(b.key) + '">' +
@@ -1071,6 +1219,15 @@
       if (state.aboutOpen) { state.aboutOpen = false; syncAbout(); return; }
       if (state.popOpen) { state.popOpen = false; syncPop(); }
       clearFocus();
+      return;
+    }
+    // Ctrl/⌘+Z：撤销整理（与左下角「撤销整理」按钮等价）。
+    // 若焦点在输入控件里则不拦截，交给控件自己处理。
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (state.aboutOpen) return;
+      if (!undoBtn.disabled) { e.preventDefault(); doUndo(); }
     }
   });
   document.querySelectorAll('.scene').forEach(function (b) {
@@ -1187,19 +1344,18 @@
     renderRules();
     paint();
     startWatch();
-    lastW = canvas.clientWidth;
+    lastW = surface ? surface.clientWidth : canvas.clientWidth;
     if (window.ResizeObserver) {
       new ResizeObserver(function () {
-        var w = canvas.clientWidth;
+        var w = surface ? surface.clientWidth : canvas.clientWidth;
         if (Math.abs(w - lastW) > 0.5 && scan) {
           lastW = w;
           paint();
-          lastW = canvas.clientWidth;
         }
-      }).observe(canvas);
+      }).observe(surface || canvas);
     } else {
       window.addEventListener('resize', function () {
-        var w = canvas.clientWidth;
+        var w = surface ? surface.clientWidth : canvas.clientWidth;
         if (Math.abs(w - lastW) > 0.5 && scan) { lastW = w; paint(); }
       });
     }

@@ -11,6 +11,7 @@ window.__MOCK_SCAN__ = {"work":{"w":2560,"h":1380},"grid":{"cw":93,"ch":125,"ox"
     if (patch.grid) cur.grid = patch.grid;
     if (typeof patch.autoArrange === 'boolean') cur.autoArrange = patch.autoArrange;
     if (typeof patch.total === 'number') cur.total = patch.total;
+    if (Array.isArray(patch.items)) { cur.items = JSON.parse(JSON.stringify(patch.items)); cur.total = patch.total == null ? patch.items.length : patch.total; }
   };
   window.__mockInvoke = function (cmd, args) {
     if (cmd === 'desk_metrics') {

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const appHtml = 'E:/My software/桌序/app/index.html';
-const profile = join(tmpdir(), 'desksort_chrome_prof_gap');
-const port = 9341;
+const profile = join(tmpdir(), 'desksort_chrome_prof_gap2');
+const port = 9373;
 const chrome = spawn(CHROME, ['--headless=new','--disable-gpu','--hide-scrollbars','--no-first-run',`--user-data-dir=${profile}`,`--remote-debugging-port=${port}`,'--window-size=1480,930','--force-device-scale-factor=1',pathToFileURL(appHtml).href], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function getPage() {
