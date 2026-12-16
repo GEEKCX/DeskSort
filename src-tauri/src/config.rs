@@ -1,0 +1,184 @@
+//! 用户设置持久化：场景、规则顺序、组内排法、分组偏好与图钉。
+//! 与 snapshot.json（撤销快照）分开存放，升级安装不会清除。
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+pub const VERSION: u32 = 1;
+
+fn default_version() -> u32 { VERSION }
+fn default_scene() -> String { "default".into() }
+fn default_gap() -> String { "near".into() }
+fn default_fit() -> String { "focus".into() }
+fn default_by() -> String { "name".into() }
+fn default_true() -> bool { true }
+
+/// 用户自建规则：按文件名关键词或扩展名命中，优先级由 orders 里的位置决定。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomRule {
+    pub id: String,
+    pub name: String,
+    /// 匹配的文件名片段（不区分大小写），任一命中即归入此规则
+    #[serde(default)]
+    pub keywords: Vec<String>,
+    /// 匹配的扩展名（不含点、小写），任一命中即归入此规则
+    #[serde(default)]
+    pub exts: Vec<String>,
+}
+
+/// 每条规则的组内排法。`sub = None` 表示开启细分，Some(false) 表示整组直接排。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SortCfg {
+    #[serde(default = "default_by")]
+    pub by: String,
+    #[serde(default)]
+    pub sub: Option<bool>,
+    #[serde(default)]
+    pub order: Vec<String>,
+}
+
+impl Default for SortCfg {
+    fn default() -> Self {
+        Self { by: default_by(), sub: None, order: Vec::new() }
+    }
+}
+
+/// 落盘的用户设置。所有字段都有默认值，旧配置缺字段时平滑升级。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskConfig {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default = "default_scene")]
+    pub scene: String,
+    #[serde(default)]
+    pub orders: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub sorts: BTreeMap<String, SortCfg>,
+    #[serde(default = "default_gap")]
+    pub gap: String,
+    #[serde(default = "default_true")]
+    pub show_zones: bool,
+    /// 预览尺度：focus=整块缩放，fill=铺满宽度
+    #[serde(default = "default_fit")]
+    pub fit: String,
+    /// 固定图标的显示名。用名字而非索引：桌面图标增减后索引会变，名字不会。
+    #[serde(default)]
+    pub pinned: Vec<String>,
+    /// 用户自建规则；旧配置缺省时为空。
+    #[serde(default)]
+    pub custom_rules: Vec<CustomRule>,
+}
+
+fn order(scene: &str) -> Vec<String> {
+    let ids: &[&str] = match scene {
+        "work" => &["folder", "doc", "app", "pack", "sys", "media", "other"],
+        "material" => &["media", "folder", "pack", "app", "doc", "sys", "other"],
+        _ => &["sys", "folder", "app", "doc", "media", "pack", "other"],
+    };
+    ids.iter().map(|s| s.to_string()).collect()
+}
+
+impl Default for DeskConfig {
+    fn default() -> Self {
+        let mut orders = BTreeMap::new();
+        for scene in ["default", "work", "material"] {
+            orders.insert(scene.to_string(), order(scene));
+        }
+        Self {
+            version: VERSION,
+            scene: "default".into(),
+            orders,
+            sorts: BTreeMap::new(),
+            gap: "near".into(),
+            show_zones: true,
+            fit: "focus".into(),
+            pinned: Vec::new(),
+            custom_rules: Vec::new(),
+        }
+    }
+}
+
+fn file_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("DESKSORT_STATE_DIR") {
+        return PathBuf::from(dir).join("config.json");
+    }
+    std::env::var_os("APPDATA")
+        .map(|p| PathBuf::from(p).join("DeskSort").join("config.json"))
+        .unwrap_or_else(|| PathBuf::from("config.json"))
+}
+
+pub fn load() -> Result<DeskConfig, String> {
+    let path = file_path();
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DeskConfig::default()),
+        Err(e) => return Err(format!("读取设置失败：{e}")),
+    };
+    match serde_json::from_str::<DeskConfig>(&text) {
+        Ok(cfg) => Ok(cfg),
+        Err(_) => {
+            // 配置损坏时留一份备份再回退默认值，绝不因为设置问题挡住软件启动
+            let backup = path.with_extension("json.bak");
+            let _ = std::fs::copy(&path, &backup);
+            Ok(DeskConfig::default())
+        }
+    }
+}
+
+pub fn save(cfg: &DeskConfig) -> Result<(), String> {
+    let path = file_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建设置目录失败：{e}"))?;
+    }
+    let text = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+    // 先写临时文件再替换，避免中途断电留下半截 JSON
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| format!("写入设置失败：{e}"))?;
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| format!("更新设置失败：{e}"))?;
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| format!("保存设置失败：{e}"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_has_three_scenes() {
+        let c = DeskConfig::default();
+        assert_eq!(c.orders.len(), 3);
+        assert!(c.orders["default"].contains(&"sys".to_string()));
+        assert_eq!(c.scene, "default");
+        assert!(c.pinned.is_empty());
+    }
+
+    #[test]
+    fn parses_legacy_partial_config() {
+        let json = r#"{"scene":"work","pinned":["回收站"],"orders":{"work":["media","other"]}}"#;
+        let c: DeskConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(c.scene, "work");
+        assert_eq!(c.pinned, vec!["回收站"]);
+        assert_eq!(c.gap, "near");
+        assert_eq!(c.fit, "focus");
+        assert!(c.show_zones);
+        assert_eq!(c.orders["work"], vec!["media", "other"]);
+        assert!(c.orders.get("default").is_none()); // 缺省场景由前端按需补全
+        assert!(c.custom_rules.is_empty());
+    }
+
+    #[test]
+    fn parses_custom_rules() {
+        let json = r#"{"customRules":[{"id":"c1","name":"截图","keywords":["截图","shot"],"exts":["png"]}]}"#;
+        let c: DeskConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(c.custom_rules.len(), 1);
+        assert_eq!(c.custom_rules[0].name, "截图");
+        assert_eq!(c.custom_rules[0].keywords, vec!["截图", "shot"]);
+        assert_eq!(c.custom_rules[0].exts, vec!["png"]);
+    }
+}

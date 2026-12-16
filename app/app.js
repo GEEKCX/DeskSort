@@ -24,6 +24,7 @@
     data: '<rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2.2"/><path d="M3.6 9.4h16.8M3.6 14.4h16.8M9.4 4.6v14.8M14.8 4.6v14.8"/>',
     other: '<rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="2.6 3.2"/><path d="M9 12h.01M12 12h.01M15 12h.01" stroke-width="2.5"/>',
     pin: '<path d="M9.3 4.2h5.4v1.5l-1 1.1v4.1l2.4 3v1.3H7.9v-1.3l2.4-3V6.8l-1-1.1zM12 15.2v5.6"/>',
+    tag: '<path d="M12.6 3.5H19a1.5 1.5 0 0 1 1.5 1.5v6.4a1.5 1.5 0 0 1-.44 1.06l-7.9 7.9a1.5 1.5 0 0 1-2.12 0L3.6 15.9a1.5 1.5 0 0 1 0-2.12l7.9-7.9a1.5 1.5 0 0 1 1.1-.38z"/><circle cx="16.4" cy="7.6" r="1.2"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     chevUp: '<path d="M6.5 14.5 12 9.5l5.5 5"/>',
     chevDown: '<path d="M6.5 9.5 12 14.5l5.5-5"/>',
@@ -38,6 +39,23 @@
     return String(s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+
+  // 图钉：按显示名记录，桌面图标索引会因增删而变，名字才是稳定身份。
+  function isPinned(it) { return state.pinned.indexOf(it.name) >= 0; }
+  function togglePin(it) {
+    var i = state.pinned.indexOf(it.name);
+    var was = i >= 0;
+    if (was) state.pinned.splice(i, 1);
+    else state.pinned.push(it.name);
+    state.applied = false;
+    state.appliedSig = '';
+    barFlash = '';
+    renderRules();
+    syncStrip();
+    paint();
+    saveConfig();
+    announce(was ? '已松开「' + it.name + '」，它重新参与整理。' : '已把「' + it.name + '」钉在原位，整理时会绕开它。');
   }
 
   function errText(err) {
@@ -58,11 +76,54 @@
     data: { name: '表格与数据', cap: 'CSV · 可随时加入', opt: true }
   };
   var RULE_GLYPH = { sys: 'monitor', folder: 'folder', app: 'apps', doc: 'doc', media: 'image', pack: 'archive', other: 'other', note: 'note', data: 'data' };
+  // 自定义规则：用户填关键词或扩展名，命中任一即归入此组，优先级由它在 order 里的位置决定
+  function customRule(rid) {
+    if (!rid || rid.indexOf('c:') !== 0) return null;
+    return state.customRules.filter(function (r) { return r.id === rid; })[0] || null;
+  }
+  function ruleMeta(rid) {
+    var c = customRule(rid);
+    if (!c) return RULES[rid];
+    var cond = [];
+    if (c.keywords && c.keywords.length) cond.push('名称含 ' + c.keywords.join(' / '));
+    if (c.exts && c.exts.length) cond.push('.' + c.exts.join(' / .'));
+    return { name: c.name, cap: cond.length ? cond.join('，或 ') : '还没设匹配条件', short: c.name, custom: true };
+  }
+  function ruleGlyph(rid) { return customRule(rid) ? 'tag' : (RULE_GLYPH[rid] || 'other'); }
+  function ruleColor(rid) { return RULE_COLOR[rid] || (customRule(rid) ? RULE_COLOR.custom : null) || ''; }
+  function matchCustom(c, it) {
+    var name = (it.name || '').toLowerCase();
+    var ext = (it.ext || '').toLowerCase();
+    var i;
+    for (i = 0; i < (c.keywords || []).length; i++) {
+      var kw = String(c.keywords[i] || '').trim().toLowerCase();
+      if (kw && name.indexOf(kw) >= 0) return true;
+    }
+    for (i = 0; i < (c.exts || []).length; i++) {
+      var ex = String(c.exts[i] || '').trim().toLowerCase().replace(/^\./, '');
+      if (ex && ext === ex) return true;
+    }
+    return false;
+  }
+  function matchRule(rid, it) {
+    var c = customRule(rid);
+    if (!c) return it.kind === rid;
+    return matchCustom(c, it);
+  }
+  function splitTerms(text) {
+    return String(text || '').split(/[,，、\s]+/).map(function (s) { return s.trim().replace(/^\./, '').toLowerCase(); })
+      .filter(function (s) { return !!s; });
+  }
+  // 试算：一条规则会命中哪些图标（不改变任何状态，不依赖规则已创建）
+  function hitTest(keywords, exts) {
+    var probe = { keywords: keywords, exts: exts };
+    return ITEMS.filter(function (it) { return matchCustom(probe, it); });
+  }
   var KIND_GLYPH = { sys: 'monitor', folder: 'folder', app: 'apps', doc: 'doc', media: 'image', pack: 'archive', note: 'note', data: 'data', other: 'other' };
 
   // 规则分类色板：CSS 变量是唯一来源，色带 / 图例 / 左栏图标共用同一份，
   // 形成「颜色即分类」的视觉记忆。这里在 DOM 就绪后读取一次缓存。
-  var RULE_KEYS = ['sys', 'folder', 'app', 'doc', 'media', 'pack', 'other', 'note', 'data'];
+  var RULE_KEYS = ['sys', 'folder', 'app', 'doc', 'media', 'pack', 'other', 'note', 'data', 'custom'];
   var RULE_COLOR = {};
   (function loadRuleColors() {
     var cs = getComputedStyle(document.documentElement);
@@ -88,12 +149,18 @@
     sorts: {},
     gap: 'near',
     showZones: true,
+    // 固定图标的显示名集合：它们在原位不动，其余图标整理时绕开这些格子
+    pinned: [],
+    // 用户自建规则 [{id:'c:xxx', name, keywords:[], exts:[]}]
+    customRules: [],
+    fit: 'focus',
     view: 'after',
     expanded: null,
     applied: false,
     appliedSig: '',
     popOpen: false,
     aboutOpen: false,
+    editingRule: null,
     canUndo: false,
     busy: true
   };
@@ -123,6 +190,8 @@
   var barNote = document.getElementById('barNote');
   var ctaBtn = document.getElementById('ctaBtn');
   var undoBtn = document.getElementById('undoBtn');
+  var historyList = document.getElementById('historyList');
+  var historyCount = document.getElementById('historyCount');
 
   var iconEls = new Map();
   var blockEl = null;
@@ -208,6 +277,8 @@
       return;
     }
     var parts = ['共 ' + ITEMS.length + ' 个图标'];
+    var pinCount = ITEMS.filter(isPinned).length;
+    if (pinCount) parts.push(pinCount + ' 个已固定');
     parts.push(scan.autoArrange ? '自动排列开启' : '可自由摆放');
     if (scan.skipped > 0) parts.push(scan.skipped + ' 个在别的显示器上，未参与');
     statsLeft.innerHTML = icon('monitor', 12, 1.8) + '<span>' + esc(parts.join(' · ')) + '</span>' +
@@ -216,9 +287,11 @@
     if (rb) rb.addEventListener('click', doRefresh);
     zoneSwitch.setAttribute('aria-checked', state.showZones ? 'true' : 'false');
     document.querySelectorAll('.spacing button').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.dataset.gap === state.gap ? 'true' : 'false');
+      if (b.dataset.gap) b.setAttribute('aria-pressed', b.dataset.gap === state.gap ? 'true' : 'false');
+      if (b.dataset.fit) b.setAttribute('aria-pressed', b.dataset.fit === state.fit ? 'true' : 'false');
     });
     canvas.classList.toggle('no-zones', !state.showZones);
+    canvas.classList.toggle('fit-fill', state.fit === 'fill' && state.view === 'after');
   }
 
   // ── 组内细分：同一规则里再按格式/形态分小段 ────────────────────────
@@ -302,11 +375,13 @@
     order.forEach(function (id) { groups[id] = []; });
     var ruleOf = new Map();
     ITEMS.forEach(function (it) {
+      // 固定图标不进入任何规则分组：既不占布局格子，也不参与整理
+      if (isPinned(it)) return;
       var target = null;
       for (var i = 0; i < order.length; i++) {
         var rid = order[i];
         if (rid === 'other') continue;
-        if (it.kind === rid) { target = rid; break; }
+        if (matchRule(rid, it)) { target = rid; break; }
       }
       if (!target) target = order.indexOf('other') >= 0 ? 'other' : order[order.length - 1];
       if (!groups[target]) groups[target] = [];
@@ -439,13 +514,24 @@
       baseY = 0;
       canvas.style.width = '100%';
     } else {
-      viewW = Math.max(1, L.cols) * scan.grid.cw;
-      viewH = Math.max(1, L.rows) * scan.grid.ch;
-      // 聚焦：把图标块放大到接近画布宽度（留一点呼吸空间），但整体高度不超过 620px
-      scale = Math.min((W - 2 * P - 8) / viewW, 620 / viewH);
+      // 聚焦范围要同时容下参与整理的图标块与钉在原位的图标，否则固定图标会被裁在画布外。
+      // 色带 / 标签相对同一原点定位，因此只向右下扩展，原点保持网格原点不变。
+      var maxC = L.cols, maxR = L.rows;
+      ITEMS.filter(isPinned).forEach(function (it) {
+        var c = Math.floor((it.x - scan.grid.ox) / scan.grid.cw) + 1;
+        var r = Math.floor((it.y - scan.grid.oy) / scan.grid.ch) + 1;
+        if (c > maxC) maxC = c;
+        if (r > maxR) maxR = r;
+      });
+      viewW = Math.max(1, maxC) * scan.grid.cw;
+      viewH = Math.max(1, maxR) * scan.grid.ch;
+      // 适应：整块缩放一眼看全（高度不超过 620px）；放大：铺满宽度，允许上下滚动看细节
+      scale = state.fit === 'fill'
+        ? (W - 2 * P - 8) / viewW
+        : Math.min((W - 2 * P - 8) / viewW, 620 / viewH);
       focusW = viewW * scale + 2 * P;
       canvas.style.width = Math.ceil(focusW) + 'px';
-      // 图标块从桌面原点 (ox,oy) 起，聚焦时平移到画布左上角
+      // 图标块从网格原点起，聚焦时平移到画布左上角
       baseX = scan.grid.ox;
       baseY = scan.grid.oy;
     }
@@ -497,7 +583,7 @@
           var b = document.createElement('div');
           b.className = 'band' + (L.alt[seg.rule] ? ' alt' : '') + (seg.r0 > 0 ? ' sep' : '');
           b.dataset.rule = seg.rule;
-          b.style.setProperty('--rc', RULE_COLOR[seg.rule] || '');
+          b.style.setProperty('--rc', ruleColor(seg.rule));
           b.style.left = (seg.c * cwPx).toFixed(2) + 'px';
           b.style.top = (seg.r0 * chPx).toFixed(2) + 'px';
           b.style.width = cwPx.toFixed(2) + 'px';
@@ -514,8 +600,9 @@
           var el = document.createElement('div');
           el.className = 'zone-chip';
           el.dataset.rule = rid;
-          el.style.setProperty('--rc', RULE_COLOR[rid] || '');
-          el.innerHTML = '<i></i><span>' + (RULES[rid].short || RULES[rid].name) + '</span>';
+          el.style.setProperty('--rc', ruleColor(rid));
+          var em = ruleMeta(rid);
+          el.innerHTML = '<i></i><span>' + esc(em.short || em.name) + '</span>';
           var left = f.c * cwPx + 2.5;
           el.style.left = left.toFixed(2) + 'px';
           el.style.top = (f.r * chPx + 1.2).toFixed(2) + 'px';
@@ -539,10 +626,20 @@
     ITEMS.forEach(function (it) {
       var el = iconEls.get(it.id);
       if (!el) return;
+      var pinned = isPinned(it);
+      el.classList.toggle('is-pinned', pinned);
+      var pinBtn = el.querySelector('.pin');
+      if (pinBtn) {
+        pinBtn.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+        pinBtn.setAttribute('aria-label', (pinned ? '松开「' : '固定「') + it.name + '」' + (pinned ? '，让它重新参与整理' : '，让它留在原位不参与整理'));
+        pinBtn.title = pinned ? '已固定：点击松开' : '固定在这个位置';
+      }
       var p;
-      if (before) {
+      if (before || pinned) {
+        // 「整理前」与已固定的图标都画在真实原位，整理时也不会移动它们
         p = beforePos[it.id] || it;
-        // 「整理前」也夹在工作区内，桌面缩放后旧位置不会画到画布外
+        if (pinned) p = it;
+        // 也夹在工作区内，桌面缩放后旧位置不会画到画布外
         var bx = Math.max(0, Math.min(Math.max(0, scan.work.w - scan.grid.cw), p.x));
         var by = Math.max(0, Math.min(Math.max(0, scan.work.h - scan.grid.ch), p.y));
         el.dataset.rule = '';
@@ -617,7 +714,9 @@
     } else if (state.view === 'before') {
       note = '这是桌面现在的位置。';
     } else {
-      note = '整理前会自动存一份快照，随时能还原。' + (scan.autoArrange ? '「自动排列图标」会在整理时关闭。' : '');
+      var pinCount = ITEMS.filter(isPinned).length;
+      note = '整理前会自动存一份快照，随时能还原。' + (scan.autoArrange ? '「自动排列图标」会在整理时关闭。' : '') +
+        (pinCount ? ' ' + pinCount + ' 个已固定图标留在原位。' : ' 悬停图标点图钉，可让它留在原位。');
     }
     barNote.textContent = note;
   }
@@ -639,7 +738,16 @@
       } else {
         inner = icon(KIND_GLYPH[it.kind] || 'other', 16, 1.6);
       }
+      var pin = document.createElement('button');
+      pin.type = 'button';
+      pin.className = 'pin';
+      pin.innerHTML = icon('pin', 11, 2);
+      pin.addEventListener('click', function (e) {
+        e.stopPropagation();
+        togglePin(it);
+      });
       el.innerHTML = '<span class="tile">' + inner + '</span><span class="icon-label">' + esc(it.name) + '</span>';
+      el.appendChild(pin);
       el.addEventListener('mouseenter', function () {
         if (state.view === 'after' && !drag) focusRule(el.dataset.rule);
       });
@@ -667,7 +775,7 @@
     var g = computeGroups();
     legendRows.innerHTML = '';
     order.forEach(function (rid) {
-      var meta = RULES[rid];
+      var meta = ruleMeta(rid);
       if (!meta) return;
       var n = (g.groups[rid] || []).length;
       var color = lastRuleColor && lastRuleColor[rid] || '#7E8479';
@@ -678,14 +786,24 @@
       row.innerHTML = '<i class="legend-dot" style="background:' + color + '"></i>' +
         '<span class="legend-name">' + esc(meta.short || meta.name) + '</span>' +
         '<span class="legend-num">' + n + '</span>';
+      row.tabIndex = 0;
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-label', meta.name + '，' + n + ' 个图标，聚焦这一组');
       row.addEventListener('mouseenter', function () { if (state.view === 'after' && !drag) focusRule(rid); });
       row.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
+      row.addEventListener('focus', function () { if (state.view === 'after' && !drag) focusRule(rid); });
+      row.addEventListener('blur', function () { if (!drag) clearFocus(); });
+      row.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusRule(rid); }
+      });
       legendRows.appendChild(row);
     });
     var total = ITEMS.length;
+    var pinCount = ITEMS.filter(isPinned).length;
     var cols = lastLayout ? lastLayout.cols : 0;
     var rows = lastLayout ? lastLayout.rows : 0;
-    legendFoot.innerHTML = '共 <b>' + total + '</b> 个图标 · <b>' + cols + ' 列 × ' + rows + ' 行</b><br>先竖后横，填满一列再换下一列。';
+    legendFoot.innerHTML = '共 <b>' + total + '</b> 个图标 · <b>' + cols + ' 列 × ' + rows + ' 行</b><br>先竖后横，填满一列再换下一列。' +
+      (pinCount ? '<br>其中 <b>' + pinCount + '</b> 个已固定，原位不动。' : '');
   }
 
   function focusRule(rid) {
@@ -717,7 +835,7 @@
     var g = computeGroups();
     ruleList.innerHTML = '';
     order.forEach(function (rid, idx) {
-      var meta = RULES[rid];
+      var meta = ruleMeta(rid);
       var items = g.groups[rid] || [];
       var open = state.expanded === rid;
       var cfg = sortCfg(rid);
@@ -725,7 +843,7 @@
       var el = document.createElement('div');
       el.className = 'rule' + (open ? ' is-open' : '');
       el.dataset.id = rid;
-      el.style.setProperty('--rc', RULE_COLOR[rid] || '');
+      el.style.setProperty('--rc', ruleColor(rid));
       var listText;
       if (items.length) {
         listText = '包含：' + items.map(function (i) { return i.name; }).join('、');
@@ -736,7 +854,7 @@
         '<div class="rule-row">' +
           '<span class="grip" title="第 ' + (idx + 1) + ' 优先级 · 拖动调整顺序" aria-hidden="true"><span class="grip-num">' + (idx + 1) + '</span></span>' +
           '<button class="rule-toggle" type="button" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + meta.name + '，' + items.length + ' 个图标，' + (open ? '收起设置' : '展开设置') + '">' +
-            '<span class="rule-glyph">' + icon(RULE_GLYPH[rid], 18, 1.6) + '</span>' +
+            '<span class="rule-glyph">' + icon(ruleGlyph(rid), 18, 1.6) + '</span>' +
             '<span class="rule-text"><span class="rule-name">' + meta.name + '</span><span class="rule-cap">' + meta.cap + '</span></span>' +
             '<span class="rule-count">' + items.length + '</span>' +
           '</button>' +
@@ -749,7 +867,11 @@
           '<div class="extra-line"><span>组内排法</span><span class="seg" role="group" aria-label="' + meta.name + ' 组内排法">' +
             '<button type="button" data-sort="name" aria-pressed="' + (cfg.by === 'name' ? 'true' : 'false') + '">按名称</button>' +
             '<button type="button" data-sort="time" aria-pressed="' + (cfg.by === 'time' ? 'true' : 'false') + '">按修改时间</button>' +
-          '</span>' + (meta.opt ? '<button class="link-danger" type="button" data-remove>移除规则</button>' : '') + '</div>' +
+          '</span>' + (meta.opt || meta.custom
+            ? (meta.custom ? '<button class="link-edit" type="button" data-edit>编辑条件</button>' : '') +
+              '<button class="link-danger" type="button" data-remove>移除规则</button>'
+            : '') + '</div>' +
+          (meta.custom ? '<div class="extra-line cr-cond">' + esc(meta.cap) + '</div>' : '') +
           (buckets.length > 1
             ? '<div class="extra-line sub-line"><span>细分顺序</span><button class="switch sub-sw" type="button" role="switch" aria-checked="' + (cfg.sub === false ? 'false' : 'true') + '" aria-label="' + meta.name + ' 先按细分格式排"><i></i></button><span class="sub-tip">' + (cfg.sub === false ? '已关闭，整组直接按上面的排法' : '先按这里的分段，再按名称或时间') + '</span></div>' +
               '<div class="sub-headline' + (cfg.sub === false ? ' is-off' : '') + '">' + esc(subHeadline(rid, buckets)) + '</div>' +
@@ -784,6 +906,7 @@
           barFlash = '';
           renderRules();
           paint();
+          saveConfig();
           announce('「' + meta.name + '」改为' + (b.dataset.sort === 'time' ? '按修改时间排。' : '按名称排。'));
         });
       });
@@ -794,6 +917,7 @@
         barFlash = '';
         renderRules();
         paint();
+        saveConfig();
         announce(c.sub === false
           ? '「' + meta.name + '」不再按细分格式分段，整组一起排。'
           : '「' + meta.name + '」重新按细分格式分段排。');
@@ -808,6 +932,8 @@
       });
       var rm = el.querySelector('[data-remove]');
       if (rm) rm.addEventListener('click', function () { removeRule(rid); });
+      var eb = el.querySelector('[data-edit]');
+      if (eb) eb.addEventListener('click', function () { editCustomRule(rid); });
       el.querySelector('.grip').addEventListener('pointerdown', function (e) { startDrag(e, rid, el); });
       el.addEventListener('mouseenter', function () { if (!drag) focusRule(rid); });
       el.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
@@ -827,9 +953,10 @@
     var rid = order[j];
     renderRules();
     paint();
+    saveConfig();
     var nb = ruleList.querySelector('.rule[data-id="' + rid + '"] .' + (dir < 0 ? 'up' : 'down'));
     if (nb && !nb.disabled) nb.focus();
-    announce('「' + RULES[rid].name + '」已' + (dir < 0 ? '上移' : '下移') + '到第 ' + (j + 1) + ' 位。');
+    announce('「' + ruleMeta(rid).name + '」已' + (dir < 0 ? '上移' : '下移') + '到第 ' + (j + 1) + ' 位。');
   }
 
   function moveSub(rid, idx, dir) {
@@ -844,9 +971,10 @@
     barFlash = '';
     renderRules();
     paint();
+    saveConfig();
     var nb = ruleList.querySelector('.rule[data-id="' + rid + '"] .sub-row:nth-child(' + (j + 1) + ') .' + (dir < 0 ? 'sub-up' : 'sub-down'));
     if (nb && !nb.disabled) nb.focus();
-    announce('「' + RULES[rid].name + '」的细分顺序已调整，第 ' + (j + 1) + ' 段是「' + subLabel(rid, cfg.order[j]) + '」。');
+    announce('「' + ruleMeta(rid).name + '」的细分顺序已调整，第 ' + (j + 1) + ' 段是「' + subLabel(rid, cfg.order[j]) + '」。');
   }
 
   function focusSub(rid, key) {
@@ -864,15 +992,19 @@
   }
 
   function removeRule(rid) {
+    var removedName = ruleMeta(rid) ? ruleMeta(rid).name : '';
     Object.keys(state.orders).forEach(function (sc) {
       state.orders[sc] = state.orders[sc].filter(function (id) { return id !== rid; });
     });
+    state.customRules = state.customRules.filter(function (r) { return r.id !== rid; });
+    delete state.sorts[rid];
     if (state.expanded === rid) state.expanded = null;
     state.popOpen = false;
     barFlash = '';
     renderRules();
     paint();
-    announce('已移除「' + RULES[rid].name + '」，它的图标回到了「其他」。');
+    saveConfig();
+    announce('已移除「' + removedName + '」，它的图标回到了「其他」。');
   }
 
   function addRule(rid) {
@@ -887,7 +1019,57 @@
     barFlash = '';
     renderRules();
     paint();
-    announce('已加入「' + RULES[rid].name + '」，排在「其他」前面。');
+    saveConfig();
+    announce('已加入「' + ruleMeta(rid).name + '」，排在「其他」前面。');
+  }
+
+  // 编辑自建规则：复用「加规则」弹层，预填原条件，保存时原地更新
+  function editCustomRule(rid) {
+    var rule = customRule(rid);
+    if (!rule) return;
+    state.editingRule = rid;
+    state.popOpen = true;
+    syncPop();
+    var nameI = pop.querySelector('#crName');
+    var kwI = pop.querySelector('#crKw');
+    var extI = pop.querySelector('#crExt');
+    if (!nameI) return;
+    nameI.value = rule.name;
+    kwI.value = (rule.keywords || []).join(', ');
+    extI.value = (rule.exts || []).join(', ');
+    pop.querySelector('.pop-cap').textContent = '编辑「' + rule.name + '」的匹配条件';
+    var save = pop.querySelector('#crSave');
+    save.textContent = '保存修改';
+    save.disabled = false;
+    function recalcEdit() {
+      var hits = hitTest(splitTerms(kwI.value), splitTerms(extI.value));
+      var labels = hits.slice(0, 4).map(function (it) { return it.name; });
+      if (hits.length > 4) labels.push('等 ' + hits.length + ' 个');
+      pop.querySelector('#crHit').innerHTML = hits.length
+        ? '<b>' + hits.length + '</b> 个图标会命中：' + esc(labels.join('、'))
+        : '当前桌面上没有图标命中这组条件。';
+      save.disabled = !nameI.value.trim() || !(splitTerms(kwI.value).length || splitTerms(extI.value).length);
+    }
+    [nameI, kwI, extI].forEach(function (i) { i.addEventListener('input', recalcEdit); });
+    recalcEdit();
+    // 替换创建按钮的处理器
+    var fresh = save.cloneNode(true);
+    save.parentNode.replaceChild(fresh, save);
+    fresh.addEventListener('click', function () {
+      var name = nameI.value.trim();
+      if (!name) return;
+      var kws = splitTerms(kwI.value), exts = splitTerms(extI.value);
+      rule.name = name; rule.keywords = kws; rule.exts = exts;
+      state.editingRule = null;
+      state.popOpen = false;
+      state.expanded = null;
+      barFlash = '';
+      renderRules();
+      paint();
+      saveConfig();
+      announce('「' + name + '」的条件已更新，命中 ' + hitTest(kws, exts).length + ' 个图标。');
+    });
+    nameI.focus();
   }
 
   function syncPop() {
@@ -895,7 +1077,7 @@
     pop.hidden = !state.popOpen;
     if (!state.popOpen) return;
     var order = activeOrder();
-    var html = '<div class="pop-cap">新规则会排在「其他」前面</div>';
+    var html = '<div class="pop-cap">自建规则排在最前面，优先于内置分类</div>';
     ADD_TPL.forEach(function (t) {
       var added = order.indexOf(t.id) >= 0;
       var n = ITEMS.filter(function (it) { return it.kind === t.id; }).length;
@@ -904,10 +1086,62 @@
         '<span class="tx"><span class="t1">' + t.title + '</span><span class="t2">' + t.desc + '</span></span>' +
         '<span class="tag">' + (added ? '已加入' : n + ' 个可归入') + '</span></button>';
     });
+    html += '<div class="pop-div"></div>' +
+      '<div class="pop-cap">或者，按名字 / 格式自己定一条</div>' +
+      '<div class="cr-form">' +
+        '<label class="cr-field"><span>规则名</span><input id="crName" type="text" maxlength="12" placeholder="例如：截图、合同、临时文件"></label>' +
+        '<label class="cr-field"><span>文件名含</span><input id="crKw" type="text" placeholder="截图, 临时, Screenshot"></label>' +
+        '<label class="cr-field"><span>扩展名</span><input id="crExt" type="text" placeholder="png, jpg, pdf"></label>' +
+        '<div class="cr-hit" id="crHit">填入条件后，这里会试算会命中哪些图标。</div>' +
+        '<button class="cr-save" id="crSave" type="button" disabled>建立这条规则</button>' +
+      '</div>';
     pop.innerHTML = html;
     pop.querySelectorAll('[data-add]').forEach(function (b) {
       b.addEventListener('click', function () { if (!b.disabled) addRule(b.dataset.add); });
     });
+    if (state.editingRule) return; // 编辑态由 editCustomRule 接管表单
+    var nameI = pop.querySelector('#crName');
+    var kwI = pop.querySelector('#crKw');
+    var extI = pop.querySelector('#crExt');
+    var hit = pop.querySelector('#crHit');
+    var save = pop.querySelector('#crSave');
+    function recalc() {
+      var kws = splitTerms(kwI.value);
+      var exts = splitTerms(extI.value);
+      var name = nameI.value.trim();
+      var hits = (kws.length || exts.length) ? hitTest(kws, exts) : [];
+      var labels = hits.slice(0, 4).map(function (it) { return it.name; });
+      if (hits.length > 4) labels.push('等 ' + hits.length + ' 个');
+      hit.innerHTML = !name
+        ? '先给这条规则起个名字。'
+        : !(kws.length || exts.length)
+          ? '填入文件名或扩展名后会实时试算命中数量。'
+          : hits.length
+            ? '<b>' + hits.length + '</b> 个图标会命中：' + esc(labels.join('、'))
+            : '当前桌面上没有图标命中这组条件。';
+      save.disabled = !name || !(kws.length || exts.length);
+    }
+    [nameI, kwI, extI].forEach(function (i) { i.addEventListener('input', recalc); });
+    save.addEventListener('click', function () {
+      var kws = splitTerms(kwI.value), exts = splitTerms(extI.value);
+      var name = nameI.value.trim();
+      if (!name || !(kws.length || exts.length)) return;
+      var id = 'c:' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      state.customRules.push({ id: id, name: name, keywords: kws, exts: exts });
+      Object.keys(state.orders).forEach(function (sc) {
+        state.orders[sc].unshift(id);
+      });
+      state.sorts[id] = { by: 'name', sub: true, order: [] };
+      state.expanded = id;
+      state.popOpen = false;
+      barFlash = '';
+      renderRules();
+      paint();
+      saveConfig();
+      var hits = hitTest(kws, exts).length;
+      announce('已建立「' + name + '」规则，命中 ' + hits + ' 个图标，排在最前面优先匹配。');
+    });
+    recalc();
   }
 
   // ── 规则拖拽排序 ────────────────────────────────────────────────
@@ -946,7 +1180,8 @@
         barFlash = '';
         renderRules();
         paint();
-        announce('「' + RULES[moved].name + '」已移到第 ' + (insert + 1) + ' 位。');
+        saveConfig();
+        announce('「' + ruleMeta(moved).name + '」已移到第 ' + (insert + 1) + ' 位。');
       }
     }
     function cancel() {
@@ -1007,7 +1242,157 @@
     state.busy = false;
   }
 
+  // ── 整理记录：每次整理留一份可回去的位置，按稿纸日期签呈现 ──────
+  var history = [];
+  function fmtHistoryTime(ts) {
+    var d = new Date(ts);
+    var p2 = function (n) { return String(n).length < 2 ? '0' + n : String(n); };
+    return (d.getMonth() + 1) + '.' + d.getDate() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+  async function loadHistory() {
+    try {
+      history = await invoke('list_history') || [];
+    } catch (err) { history = []; }
+    renderHistory();
+  }
+  function renderHistory() {
+    if (!historyList) return;
+    historyCount.textContent = history.length + ' 条';
+    if (!history.length) {
+      historyList.innerHTML = '<p class="history-empty">还没有整理记录。整理一次后，这里会留下可以回去的位置。</p>';
+      return;
+    }
+    var html = '';
+    history.forEach(function (h, i) {
+      var short = fmtHistoryTime(h.ts).split(' ');
+      html += '<div class="history-row" data-id="' + esc(h.id) + '">' +
+        '<span class="history-seal" aria-hidden="true">' + esc(short[0]) + '</span>' +
+        '<span class="history-info"><span class="history-time">' + esc(fmtHistoryTime(h.ts)) + (i === 0 ? ' · 最近' : '') + '</span>' +
+        '<span class="history-label">' + esc(h.label || '') + '</span></span>' +
+        '<button class="history-back" type="button" data-back="' + esc(h.id) + '"' + (state.busy ? ' disabled' : '') +
+        ' title="回到这次整理之前">回到这里</button></div>';
+    });
+    html += '<div class="history-foot"><button class="history-clear" id="historyClear" type="button">清空记录</button></div>';
+    historyList.innerHTML = html;
+    historyList.querySelectorAll('[data-back]').forEach(function (b) {
+      b.addEventListener('click', function () { doRestoreHistory(b.dataset.back); });
+    });
+    var clear = historyList.querySelector('#historyClear');
+    if (clear) clear.addEventListener('click', doClearHistory);
+  }
+
+  async function doRestoreHistory(id) {
+    if (state.busy) return;
+    state.busy = true;
+    barFlash = '';
+    renderHistory();
+    syncStrip();
+    paint();
+    try {
+      await invoke('restore_history', { id: id });
+      var data = await invoke('scan_desktop');
+      setScan(data);
+      state.applied = false;
+      state.appliedSig = '';
+      state.view = 'before';
+      barFlash = '已回到那次整理之前。';
+      rebuildIcons();
+      syncStrip();
+      renderRules();
+      paint();
+      await loadHistory();
+      announce('已回到那次整理之前，之后的整理记录一并作废。');
+    } catch (err) {
+      state.busy = false;
+      barFlash = '还原失败：' + errText(err);
+      syncStrip();
+      paint();
+      announce(barFlash);
+    }
+  }
+
+  async function doClearHistory() {
+    try {
+      await invoke('clear_history');
+      history = [];
+      renderHistory();
+      announce('整理记录已清空。');
+    } catch (err) { announce('清空记录失败：' + errText(err)); }
+  }
+
   // ── 桌面变化监听：缩放、分辨率、图标大小、自动排列、图标增减 ──────
+  // ── 配置持久化：场景 / 规则顺序 / 组内排法 / 分组偏好 / 图钉 ──────────
+  // 写盘做 250ms 合并，拖拽或连点式调整不会反复落盘。
+  var saveTimer = null;
+  function configSnapshot() {
+    return {
+      version: 1,
+      scene: state.scene,
+      orders: state.orders,
+      sorts: state.sorts,
+      gap: state.gap,
+      showZones: state.showZones,
+      fit: state.fit,
+      pinned: state.pinned.slice(),
+      customRules: state.customRules.map(function (r) {
+        return { id: r.id, name: r.name, keywords: r.keywords.slice(), exts: r.exts.slice() };
+      })
+    };
+  }
+  function saveConfig() {
+    if (saveTimer) window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(function () {
+      saveTimer = null;
+      invoke('save_config', { cfg: configSnapshot() }).catch(function (err) {
+        announce('保存设置失败：' + errText(err));
+      });
+    }, 250);
+  }
+  function applyConfig(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    // 先恢复自定义规则，订单里才知道哪些 c: id 是合法的
+    if (Array.isArray(cfg.customRules)) {
+      state.customRules = cfg.customRules.filter(function (r) {
+        return r && typeof r.id === 'string' && typeof r.name === 'string';
+      }).map(function (r) {
+        var id = r.id.indexOf('c:') === 0 ? r.id : 'c:' + r.id;
+        return {
+          id: id, name: r.name,
+          keywords: Array.isArray(r.keywords) ? r.keywords.filter(function (s) { return typeof s === 'string'; }) : [],
+          exts: Array.isArray(r.exts) ? r.exts.filter(function (s) { return typeof s === 'string'; }) : []
+        };
+      });
+    }
+    if (cfg.scene && state.orders[cfg.scene]) state.scene = cfg.scene;
+    if (cfg.orders && typeof cfg.orders === 'object') {
+      Object.keys(state.orders).forEach(function (sc) {
+        var arr = cfg.orders[sc];
+        if (!Array.isArray(arr)) return;
+        var valid = arr.filter(function (id) { return !!ruleMeta(id); });
+        var seen = {};
+        valid = valid.filter(function (id) { if (seen[id]) return false; seen[id] = 1; return true; });
+        if (!seen.other) valid.push('other');
+        if (valid.length) state.orders[sc] = valid;
+      });
+    }
+    if (cfg.sorts && typeof cfg.sorts === 'object') {
+      Object.keys(cfg.sorts).forEach(function (rid) {
+        var c = cfg.sorts[rid];
+        if (!ruleMeta(rid) || !c || typeof c !== 'object') return;
+        var by = c.by === 'time' ? 'time' : 'name';
+        state.sorts[rid] = {
+          by: by,
+          sub: c.sub === false ? false : true,
+          order: Array.isArray(c.order) ? c.order.filter(function (k) { return typeof k === 'string'; }) : []
+        };
+      });
+    }
+    if (cfg.gap === 'near' || cfg.gap === 'loose') state.gap = cfg.gap;
+    if (typeof cfg.showZones === 'boolean') state.showZones = cfg.showZones;
+    if (cfg.fit === 'focus' || cfg.fit === 'fill') state.fit = cfg.fit;
+    if (Array.isArray(cfg.pinned)) state.pinned = cfg.pinned.filter(function (n) { return typeof n === 'string'; });
+  }
+
   function metricSig(m) {
     if (!m || !m.work || !m.grid) return '';
     var g = m.grid, w = m.work;
@@ -1163,6 +1548,7 @@
       syncStrip();
       renderRules();
       paint();
+      await loadHistory();
       var msg = '已整理 ' + ITEMS.length + ' 个图标，桌面按新顺序排好了。可以随时撤销。';
       if (res.autoArrangeCleared) msg += ' 已关闭桌面的自动排列图标。';
       announce(msg + (barFlash ? ' ' + barFlash : ''));
@@ -1182,6 +1568,7 @@
     paint();
     try {
       await invoke('undo_layout');
+      await loadHistory();
       var data = await invoke('scan_desktop');
       setScan(data);
       state.applied = false;
@@ -1206,18 +1593,20 @@
   addBtn.addEventListener('click', function (e) {
     e.stopPropagation();
     state.popOpen = !state.popOpen;
+    state.editingRule = null;
     syncPop();
   });
   document.addEventListener('click', function (e) {
     if (state.popOpen && !(e.target instanceof Element ? e.target.closest('.add-wrap') : null)) {
       state.popOpen = false;
+      state.editingRule = null;
       syncPop();
     }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
       if (state.aboutOpen) { state.aboutOpen = false; syncAbout(); return; }
-      if (state.popOpen) { state.popOpen = false; syncPop(); }
+      if (state.popOpen) { state.popOpen = false; state.editingRule = null; syncPop(); }
       clearFocus();
       return;
     }
@@ -1228,6 +1617,15 @@
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (state.aboutOpen) return;
       if (!undoBtn.disabled) { e.preventDefault(); doUndo(); }
+    }
+    // 关于弹层是模态：Tab 在卡片内循环，不让焦点跑到被遮住的界面上
+    if (state.aboutOpen && e.key === 'Tab' && aboutCard) {
+      var f = aboutCard.querySelectorAll('button, summary, [href], [tabindex]:not([tabindex="-1"])');
+      var list = Array.prototype.slice.call(f).filter(function (el) { return !el.disabled && el.offsetParent !== null; });
+      if (!list.length) return;
+      var first = list[0], last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   });
   document.querySelectorAll('.scene').forEach(function (b) {
@@ -1241,6 +1639,7 @@
       syncScenes();
       renderRules();
       paint();
+      saveConfig();
       announce('已切到「' + SCENE_NAME[sc] + '」场景。');
     });
   });
@@ -1261,14 +1660,21 @@
   zoneSwitch.addEventListener('click', function () {
     state.showZones = !state.showZones;
     syncStrip();
+    saveConfig();
   });
   document.querySelectorAll('.spacing button').forEach(function (b) {
     b.addEventListener('click', function () {
-      if (state.gap === b.dataset.gap) return;
-      state.gap = b.dataset.gap;
+      if (b.dataset.gap) {
+        if (state.gap === b.dataset.gap) return;
+        state.gap = b.dataset.gap;
+      } else if (b.dataset.fit) {
+        if (state.fit === b.dataset.fit) return;
+        state.fit = b.dataset.fit;
+      }
       barFlash = '';
       syncStrip();
       paint();
+      saveConfig();
     });
   });
   ctaBtn.addEventListener('click', function () { if (!ctaBtn.disabled) doApply(); });
@@ -1332,6 +1738,14 @@
   syncStrip();
 
   (async function boot() {
+    // 先恢复上次保存的偏好，再画第一帧，避免闪一下默认设置
+    try {
+      applyConfig(await invoke('load_config'));
+    } catch (err) { /* 首次启动或后端暂不可用时沿用默认值 */ }
+    syncToggle();
+    syncScenes();
+    renderRules();
+    syncStrip();
     try {
       var data = await invoke('scan_desktop');
       setScan(data);
@@ -1343,6 +1757,7 @@
     syncStrip();
     renderRules();
     paint();
+    await loadHistory();
     startWatch();
     lastW = surface ? surface.clientWidth : canvas.clientWidth;
     if (window.ResizeObserver) {

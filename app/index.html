@@ -22,6 +22,7 @@
   --r-other:#7E8479;
   --r-note:#6B8572;
   --r-data:#8A7C5C;
+  --r-custom:#8A6E7E;
   --line:color-mix(in srgb, var(--ink) 13%, transparent);
   --line-soft:color-mix(in srgb, var(--ink) 8%, transparent);
   --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STZhongsong","SimSun",serif;
@@ -127,7 +128,7 @@ button:focus:not(:focus-visible){outline:none}
 .add-btn{width:100%;display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px dashed color-mix(in srgb, var(--ink) 26%, transparent);border-radius:12px;background:transparent;color:var(--ink-2);font-size:12.5px;line-height:1.4;cursor:pointer;transition:border-color .18s,color .18s,background .18s}
 .add-btn:hover{border-color:var(--ink);color:var(--ink);background:color-mix(in srgb, var(--sheet) 60%, transparent)}
 .add-btn svg{width:14px;height:14px}
-.pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:var(--sheet);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 20px 44px -24px rgba(21,35,27,.5);z-index:30}
+.pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:min(420px, 62vh);overflow-y:auto;background:var(--sheet);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 20px 44px -24px rgba(21,35,27,.5);z-index:30}
 .pop[hidden]{display:none}
 .pop-cap{font-size:12px;color:var(--ink-2);padding:6px 10px 4px}
 .pop-opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:transparent;border-radius:9px;padding:8px 10px;cursor:pointer}
@@ -139,8 +140,42 @@ button:focus:not(:focus-visible){outline:none}
 .pop-opt .t2{font-size:12px;color:var(--ink-2)}
 .pop-opt .tag{font-size:12px;color:var(--ver);flex:none}
 .pop-opt:disabled .tag{color:var(--ink-2)}
+.pop-div{height:1px;margin:6px 4px;background:var(--line-soft)}
+.cr-form{padding:4px 8px 7px;display:flex;flex-direction:column;gap:7px}
+.cr-field{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2)}
+.cr-field>span{flex:none;width:52px}
+.cr-field input{flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:12px;padding:0 9px;outline:none}
+.cr-field input:focus{border-color:var(--ver)}
+.cr-field input::placeholder{color:color-mix(in srgb, var(--ink-2) 70%, transparent)}
+.cr-hit{font-size:12px;line-height:1.6;color:var(--ink-2);padding:6px 8px;border-radius:8px;background:var(--paper);min-height:32px}
+.cr-hit b{color:var(--ver);font-weight:600;font-variant-numeric:tabular-nums}
+.cr-save{width:100%;height:32px;border:0;border-radius:9px;background:var(--ink);color:#F6F7F0;font-size:12.5px;font-weight:500;cursor:pointer;transition:opacity .15s}
+.cr-save:disabled{opacity:.35;cursor:default}
+.link-edit{border:0;background:transparent;padding:0;font-size:12px;color:var(--ink-2);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb, var(--ink) 30%, transparent)}
+.link-edit:hover{color:var(--ink)}
+.link-edit+.link-danger{margin-left:0}
+.cr-cond{color:var(--ink-2);font-size:12px;line-height:1.6}
 .rules-foot{margin:10px 0 0;font-size:12px;line-height:1.65;color:var(--ink-2)}
 .drop-line{position:absolute;left:8px;right:8px;height:2px;background:var(--ver);border-radius:2px;pointer-events:none;z-index:6}
+
+.history{margin:12px 0 0;border-top:1px solid var(--line);padding-top:9px}
+.history-head{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;user-select:none;font-family:var(--serif);font-size:13.5px;font-weight:600;line-height:1.4;color:var(--ink)}
+.history-head::-webkit-details-marker{display:none}
+.history-head:hover{color:var(--ver)}
+.history-count{font-family:var(--sans);font-size:11.5px;font-weight:400;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.history-list{margin:9px 0 0;display:flex;flex-direction:column;gap:5px}
+.history-empty{margin:0;font-size:12px;line-height:1.6;color:var(--ink-2)}
+.history-row{display:flex;align-items:center;gap:9px;padding:7px 9px;border:1px solid var(--line);border-radius:10px;background:var(--sheet)}
+.history-seal{flex:none;width:30px;height:30px;border:1px solid color-mix(in srgb, var(--ver) 42%, transparent);border-radius:7px;display:grid;place-items:center;color:var(--ver);font-family:var(--serif);font-size:11px;font-weight:600;line-height:1;text-align:center;font-variant-numeric:tabular-nums;transform:rotate(-4deg)}
+.history-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.history-time{font-size:12.5px;line-height:1.35;color:var(--ink);font-weight:500}
+.history-label{font-size:11.5px;line-height:1.35;color:var(--ink-2)}
+.history-back{flex:none;border:1px solid var(--line);background:transparent;border-radius:7px;padding:4px 8px;font-size:11.5px;line-height:1.3;color:var(--ink-2);cursor:pointer;transition:border-color .15s,color .15s}
+.history-back:hover:not(:disabled){border-color:var(--ver);color:var(--ver)}
+.history-back:disabled{opacity:.4;cursor:default}
+.history-foot{display:flex;justify-content:flex-end;margin-top:6px}
+.history-clear{border:0;background:transparent;padding:0;font-size:11.5px;color:var(--ink-2);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb, var(--ink) 30%, transparent)}
+.history-clear:hover{color:var(--ver)}
 
 .preview-panel{padding:22px 24px 16px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto}
 .pv-stage{display:grid;grid-template-columns:minmax(0,1fr) 196px;gap:18px;align-items:start;min-height:0}
@@ -167,13 +202,15 @@ button:focus:not(:focus-visible){outline:none}
 .toggle button{position:relative;z-index:1;border:0;background:transparent;padding:5px 0;font-weight:500;font-size:12px;line-height:1.3;color:var(--ink-2);cursor:pointer;border-radius:999px;transition:color .2s}
 .toggle button[aria-pressed="true"]{color:#F6F7F0}
 
-.surface{position:relative;border-radius:16px;border:1px solid color-mix(in srgb, var(--ink) 13%, transparent);padding:16px;overflow:hidden;display:flex;justify-content:center;align-items:flex-start;
+.surface{position:relative;border-radius:16px;border:1px solid color-mix(in srgb, var(--ink) 13%, transparent);padding:16px;overflow:auto;display:flex;justify-content:center;align-items:flex-start;
   background-color:#E8EDDF;
   background-image:radial-gradient(color-mix(in srgb, var(--ink) 12%, transparent) 1px, transparent 1.3px);
   background-size:16px 16px;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.5);
 }
-.canvas{position:relative;width:100%;height:360px}
+.canvas{position:relative;width:100%;height:360px;flex:none}
+/* 放大模式：画布按真实网格等比放大，超出部分在 surface 里滚动查看 */
+.canvas.fit-fill{justify-content:flex-start}
 /* 整块桌面：所有图标共用这一块面板，内部用交替浅色带 + 细线体现规则的先后 */
 .desk-block{position:absolute;left:0;top:0;z-index:1;border-radius:12px;border:1px solid color-mix(in srgb, var(--ink) 16%, transparent);background:color-mix(in srgb, var(--sheet) 68%, transparent);
   transition:transform .5s var(--ease), width .5s var(--ease), height .5s var(--ease), opacity .25s ease, border-color .2s ease, background-color .2s ease}
@@ -292,6 +329,15 @@ button:focus:not(:focus-visible){outline:none}
 .tile img{width:72%;height:72%;display:block;object-fit:contain;pointer-events:none;-webkit-user-drag:none}
 .tile svg{width:60%;height:60%;display:block}
 .icon-label{font-size:var(--ifs,11.5px);line-height:1.2;max-width:100%;width:100%;font-weight:500;text-shadow:0 1px 0 color-mix(in srgb, var(--sheet) 90%, transparent)}
+/* 图钉：悬停显现的小朱砂按钮；固定后常驻并给图标加虚线框，语义与稿纸上的摁钉一致 */
+.pin{position:absolute;top:-5px;right:-5px;width:17px;height:17px;display:grid;place-items:center;padding:0;border:1px solid color-mix(in srgb, var(--ink) 16%, transparent);border-radius:50%;background:var(--sheet);color:var(--ink-2);cursor:pointer;opacity:0;transform:scale(.82);transition:opacity .16s,transform .16s,background .16s,color .16s,border-color .16s;z-index:4}
+.pin svg{width:11px;height:11px;display:block;pointer-events:none}
+.icon:hover .pin,.pin:focus-visible{opacity:1;transform:scale(1)}
+.pin:hover{color:var(--ver);border-color:var(--ver);background:color-mix(in srgb, var(--ver) 8%, var(--sheet))}
+.icon.is-pinned .pin{opacity:1;transform:scale(1);background:var(--ver);border-color:var(--ver);color:#FFF6F0;box-shadow:0 2px 6px -2px rgba(191,58,27,.7)}
+.icon.is-pinned .pin:hover{background:var(--ver-deep)}
+.icon.is-pinned .tile{border-style:dashed;border-color:color-mix(in srgb, var(--ver) 52%, transparent);background:color-mix(in srgb, var(--ver) 6%, var(--sheet))}
+.icon.is-pinned .icon-label{color:var(--ver-deep)}
 .strip-left .refresh{border:0;background:transparent;color:var(--ink-2);font-size:12px;cursor:pointer;padding:2px 6px;border-radius:6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb, var(--ink) 25%, transparent)}
 .strip-left .refresh:hover{color:var(--ink);background:color-mix(in srgb, var(--ink) 6%, transparent)}
 .strip-left .refresh:disabled{opacity:.45;cursor:default}
@@ -395,6 +441,10 @@ button:focus:not(:focus-visible){outline:none}
           </button>
           <div class="pop" id="pop" hidden></div>
         </div>
+        <details class="history" id="historyBox">
+          <summary class="history-head"><span>整理记录</span><span class="history-count" id="historyCount">0 条</span><span class="fold-cue" aria-hidden="true"></span></summary>
+          <div class="history-list" id="historyList"><p class="history-empty">还没有整理记录。整理一次后，这里会留下可以回去的位置。</p></div>
+        </details>
         <p class="rules-foot">带图钉的图标固定在原位，不参与整理；没命中任何规则的，自动落进「其他」。</p>
       </section>
 
@@ -423,6 +473,10 @@ button:focus:not(:focus-visible){outline:none}
         <div class="strip">
           <div class="strip-left" id="statsLeft"></div>
           <div class="strip-right">
+            <span class="ctl"><span id="fitLbl">视图尺度</span><span class="spacing" role="group" aria-labelledby="fitLbl">
+              <button type="button" data-fit="focus" aria-pressed="true" title="整块缩放，一眼看全">适应</button>
+              <button type="button" data-fit="fill" aria-pressed="false" title="放大到铺满宽度，可上下滚动看细节">放大</button>
+            </span></span>
             <span class="ctl"><span id="zoneLbl">分组框</span><button class="switch" id="zoneSwitch" type="button" role="switch" aria-checked="true" aria-labelledby="zoneLbl" title="显示或隐藏分组色带与标签"><i></i></button></span>
             <span class="ctl"><span id="gapLbl">组间距</span><span class="spacing" role="group" aria-labelledby="gapLbl">
               <button type="button" data-gap="near" aria-pressed="true" title="每条规则首尾相接，不留空">紧凑</button>
@@ -464,7 +518,7 @@ button:focus:not(:focus-visible){outline:none}
       <dl class="about-meta">
         <div><dt>软件名称</dt><dd>桌序（DeskSort）</dd></div>
         <div><dt>制作者</dt><dd>tony·黄</dd></div>
-        <div><dt>软件版本</dt><dd>v0.1.4</dd></div>
+        <div><dt>软件版本</dt><dd>v0.1.6</dd></div>
       </dl>
 
       <details class="about-fold" id="aboutIntro" open>
@@ -477,9 +531,11 @@ button:focus:not(:focus-visible){outline:none}
       <ol class="about-steps">
         <li>左侧是<b>规则清单</b>，从上往下依次匹配。每条左侧的数字是优先级，拖动它可改先后；点开一条规则，可以改组内排法（按名称 / 按修改时间），以及同一组里不同格式的细分顺序。</li>
         <li>顶部<b>「默认 / 工作 / 素材」</b>是三套场景，各自记住自己的规则顺序，点一下就能切换，预览立刻跟着变。</li>
+        <li>点<b>「再加一条规则」</b>可按文件名关键词或扩展名自建规则，输入时就会试算命中哪些图标；自建规则排在最前面优先匹配，点开规则能<b>编辑条件</b>或移除。</li>
         <li><b>右侧预览</b>按真实桌面像素等比缩小绘制。系统图标、文件夹、文档等按规则首尾相接，先竖后横，填满一列再换下一列，中间不留空。</li>
         <li>确认预览无误，点右下角<b>「就按这样整理」</b>。整理前会自动保存当前所有图标的位置，并暂时关闭桌面的「自动排列」，图标随即按预览落位。</li>
         <li>想反悔就点左下角<b>「撤销整理」</b>，图标回到整理前的位置并恢复自动排列；即使关掉软件再打开，只要还没撤销过，仍可一键还原。</li>
+        <li>左栏底部<b>「整理记录」</b>保留最近 10 次整理，每条都带日期签；点<b>「回到这里」</b>可回到那次整理之前，之后的记录会一并作废。</li>
         <li>「整理前 / 整理后」用来对照变化；右下角<b>「分组框」</b>开关控制是否显示分组色带与标签，<b>「紧凑 / 留白」</b>控制每条规则之间是否空出一格。</li>
         <li>鼠标停在左侧规则、预览中的色带或标签上，会单独高亮这条规则对应的图标，其余淡出，便于确认走向。</li>
       </ol>

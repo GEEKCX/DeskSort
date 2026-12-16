@@ -44,6 +44,26 @@ fn main() {
         }
         return;
     }
+    if has("--self-test-config") {
+        match desksort_lib::self_test_config() {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if has("--self-test-history") {
+        match desksort_lib::self_test_history() {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if has("--self-test-swap") {
         match desksort_lib::self_test_swap() {
             Ok(text) => println!("{text}"),

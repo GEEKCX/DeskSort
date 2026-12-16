@@ -1,8 +1,12 @@
+mod config;
 mod desktop;
+mod history;
 mod icons;
 mod win32;
 
+use config::DeskConfig;
 use desktop::{ApplyOut, MetricsOut, MoveIn, SavedSnapshot, ScanOut, UndoOut};
+use history::HistoryEntry;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Manager, State};
@@ -35,7 +39,10 @@ impl Core {
     }
 
     fn new() -> Core {
-        Core::with_file(default_snapshot_file())
+        let file = default_snapshot_file();
+        // 升级自旧版本：把仅存的一份撤销快照认成一条历史
+        history::migrate_legacy(file.as_ref());
+        Core::with_file(file)
     }
 
     fn scan(&self) -> Result<ScanOut, String> {
@@ -63,8 +70,10 @@ impl Core {
             }
         }
         if let Ok(mut guard) = self.snapshot.lock() {
-            *guard = Some(snap);
+            *guard = Some(snap.clone());
         }
+        // 时间线额外留一份，支持回到更早的整理
+        let _ = history::add(&snap, out.applied);
         Ok(out)
     }
 
@@ -75,6 +84,23 @@ impl Core {
         }
         .ok_or("没有可以撤销的整理")?;
         let restored = desktop::restore(&snap)?;
+        if let Some(path) = &self.snapshot_file {
+            let _ = std::fs::remove_file(path);
+        }
+        if let Ok(mut guard) = self.snapshot.lock() {
+            *guard = None;
+        }
+        history::remove_last();
+        Ok(UndoOut { restored })
+    }
+
+    fn list_history(&self) -> Vec<HistoryEntry> {
+        history::list()
+    }
+
+    fn restore_history(&self, id: &str) -> Result<UndoOut, String> {
+        // 直接按目标快照落位即可：history::restore 会同时作废该条之后的记录
+        let restored = history::restore(id)?;
         if let Some(path) = &self.snapshot_file {
             let _ = std::fs::remove_file(path);
         }
@@ -107,6 +133,106 @@ fn apply_layout(state: State<'_, AppState>, moves: Vec<MoveIn>) -> Result<ApplyO
 #[tauri::command]
 fn undo_layout(state: State<'_, AppState>) -> Result<UndoOut, String> {
     state.core.undo()
+}
+
+/// 时间线：列出最近 10 次整理（新 → 旧）
+#[tauri::command]
+fn list_history(state: State<'_, AppState>) -> Result<Vec<HistoryEntry>, String> {
+    Ok(state.core.list_history())
+}
+
+/// 回到某次整理之前（同时作废那次之后的记录）
+#[tauri::command]
+fn restore_history(state: State<'_, AppState>, id: String) -> Result<UndoOut, String> {
+    state.core.restore_history(&id)
+}
+
+#[tauri::command]
+fn clear_history() -> Result<(), String> {
+    history::clear()
+}
+
+/// 读取用户设置（场景、规则顺序、分组偏好、图钉）。首次启动时返回默认值。
+#[tauri::command]
+fn load_config() -> Result<DeskConfig, String> {
+    config::load()
+}
+
+/// 保存用户设置，落盘到 %APPDATA%\DeskSort\config.json。
+#[tauri::command]
+fn save_config(cfg: DeskConfig) -> Result<(), String> {
+    config::save(&cfg)
+}
+
+/// 命令行自检：确认设置能写入、读回，且图钉与场景顺序完整保留。
+pub fn self_test_config() -> Result<String, String> {
+    let dir = std::env::temp_dir().join(format!("desksort_config_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::env::set_var("DESKSORT_STATE_DIR", &dir);
+    let file = dir.join("config.json");
+    let _ = std::fs::remove_file(&file);
+
+    let mut cfg = DeskConfig::default();
+    cfg.scene = "material".into();
+    cfg.gap = "loose".into();
+    cfg.show_zones = false;
+    cfg.pinned = vec!["回收站".into(), "选题资料".into()];
+    if let Some(v) = cfg.orders.get_mut("material") {
+        v.swap(0, 1);
+    }
+    config::save(&cfg)?;
+    let back = config::load()?;
+
+    let mut report = String::new();
+    report.push_str(&format!(
+        "[save] file_exists={} scene={} gap={} zones={} pinned={:?}\n",
+        file.exists(), cfg.scene, cfg.gap, cfg.show_zones, cfg.pinned
+    ));
+    report.push_str(&format!(
+        "[load] scene={} gap={} zones={} pinned={:?} order0={}\n",
+        back.scene, back.gap, back.show_zones, back.pinned,
+        back.orders.get("material").and_then(|v| v.first()).cloned().unwrap_or_default()
+    ));
+    let ok = back.scene == cfg.scene
+        && back.gap == cfg.gap
+        && back.show_zones == cfg.show_zones
+        && back.pinned == cfg.pinned
+        && back.orders.get("material").and_then(|v| v.first())
+            == cfg.orders.get("material").and_then(|v| v.first());
+    let _ = std::fs::remove_dir_all(&dir);
+    if ok {
+        Ok(report)
+    } else {
+        Err(format!("设置自检未通过：\n{report}"))
+    }
+}
+
+/// 命令行自检：时间线写入两条、读回、撤销移除一条、清空（不动真实桌面）。
+pub fn self_test_history() -> Result<String, String> {
+    let dir = std::env::temp_dir().join(format!("desksort_history_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    std::env::set_var("DESKSORT_STATE_DIR", &dir);
+    history::clear()?;
+    let snap = SavedSnapshot {
+        originally_auto: false,
+        items: vec![desktop::SavedItem { index: 0, name: "示例".into(), x: 0, y: 0 }],
+        grid: None,
+    };
+    history::add(&snap, 1)?;
+    history::add(&snap, 2)?;
+    let entries = history::list();
+    if entries.len() != 2 || entries[0].moved != 2 {
+        return Err(format!("时间线读回异常：{entries:?}"));
+    }
+    history::remove_last();
+    let entries = history::list();
+    if entries.len() != 1 || entries[0].moved != 1 {
+        return Err(format!("撤销后时间线异常：{entries:?}"));
+    }
+    history::clear()?;
+    let report = format!("[history] added=2 listed={} after_undo=1 cleared_empty={}", 2, history::list().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(report)
 }
 
 /// 命令行调试：把当前桌面扫描结果打印成 JSON（不启动窗口）。
@@ -321,7 +447,11 @@ pub fn self_test_flow() -> Result<String, String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState { core: Core::new() })
-        .invoke_handler(tauri::generate_handler![scan_desktop, desk_metrics, apply_layout, undo_layout])
+        .invoke_handler(tauri::generate_handler![
+            scan_desktop, desk_metrics, apply_layout, undo_layout,
+            list_history, restore_history, clear_history,
+            load_config, save_config
+        ])
         .setup(|app| {
             #[cfg(target_os = "windows")]
             {
