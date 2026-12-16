@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌序 — 桌面排序管理器 · UI 概念稿</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.0.0/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.0.0/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.0.0/500.css">
+<style>
+:root{
+  --paper:#EFF1E7;
+  --sheet:#FAFBF5;
+  --ink:#15231B;
+  --ink-2:#5A6A5F;
+  --grid:#C8D3BC;
+  --ver:#BF3A1B;
+  --ver-deep:#A53014;
+  --line:color-mix(in srgb, var(--ink) 13%, transparent);
+  --line-soft:color-mix(in srgb, var(--ink) 8%, transparent);
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STZhongsong","SimSun",serif;
+  --sans:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ease:cubic-bezier(.2,.75,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  font-family:var(--sans);font-size:13px;line-height:1.5;color:var(--ink);
+  background-color:#DCE2D2;
+  background-image:radial-gradient(#C6CFBA 1px, transparent 1.2px);
+  background-size:24px 24px;
+  min-height:100vh;display:flex;justify-content:center;align-items:flex-start;
+  padding:clamp(10px,2.5vw,32px);
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:var(--sans);color:inherit}
+button:focus-visible{outline:2px solid var(--ver);outline-offset:2px}
+button:focus:not(:focus-visible){outline:none}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.stage{width:min(1240px,100%);display:flex;flex-direction:column;align-items:center}
+.app{
+  width:100%;background:var(--paper);
+  border:1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius:18px;overflow:hidden;display:flex;flex-direction:column;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65), 0 30px 70px -34px rgba(21,35,27,.5), 0 4px 16px -8px rgba(21,35,27,.16);
+  user-select:none;
+}
+.shot-cap{margin:14px 0 0;font-size:12px;color:#4E5C52;text-align:center;letter-spacing:.02em}
+
+.titlebar{display:flex;align-items:center;gap:10px;height:52px;padding:0 10px 0 20px;border-bottom:1px solid var(--line);flex:none}
+.brand{display:flex;align-items:center;gap:9px;margin-right:18px}
+.logo{display:block;color:var(--ink)}
+.brand-name{font-family:var(--serif);font-weight:600;font-size:18px;letter-spacing:.14em;line-height:1;padding-top:1px}
+.scene-wrap{display:flex;align-items:center;gap:8px}
+.scene-cap{font-size:12px;color:var(--ink-2)}
+.scenes{display:flex;gap:2px;background:color-mix(in srgb, var(--ink) 5%, transparent);border-radius:999px;padding:3px}
+.scene{border:0;background:transparent;font-weight:500;font-size:12.5px;line-height:1.4;color:var(--ink-2);padding:5px 14px;border-radius:999px;cursor:pointer;transition:background .18s,color .18s}
+.scene:hover{color:var(--ink)}
+.scene[aria-pressed="true"]{background:var(--ink);color:#F6F7F0}
+.win-ctrl{margin-left:auto;display:flex;gap:2px}
+.win-ctrl span{width:34px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--ink-2);opacity:.75}
+.win-ctrl span:hover{background:color-mix(in srgb, var(--ink) 7%, transparent)}
+
+.body{display:grid;grid-template-columns:364px minmax(0,1fr)}
+
+.rules-panel{padding:26px 18px 20px 24px;border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0}
+.rules-panel>*{max-width:700px}
+.rules-title{font-family:var(--serif);font-weight:600;font-size:22px;line-height:1.45;letter-spacing:.01em;margin:0 0 5px}
+.rules-sub{margin:0 0 14px;font-size:12px;line-height:1.7;color:var(--ink-2)}
+.rule-list{position:relative;display:flex;flex-direction:column;margin:0 -8px;padding:0 8px}
+.rule{position:relative;border-bottom:1px solid var(--line-soft)}
+.rule:last-child{border-bottom:0}
+.rule-row{display:flex;align-items:center;gap:1px;border-radius:12px;transition:background .16s}
+.rule:hover .rule-row{background:var(--sheet)}
+.rule.is-open .rule-row,.rule.is-peer .rule-row{background:var(--sheet);box-shadow:0 0 0 1px var(--line)}
+.rule.is-dragging{opacity:.38}
+.rule.is-dragging .rule-row{background:transparent;box-shadow:none}
+.grip{flex:none;width:22px;height:36px;display:grid;place-items:center;cursor:grab;color:color-mix(in srgb, var(--ink) 32%, transparent);margin-left:2px;touch-action:none}
+.grip:hover{color:var(--ink-2)}
+.grip:active{cursor:grabbing}
+.rule-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:9px 4px 9px 0;text-align:left;cursor:pointer;color:var(--ink);border-radius:10px}
+.rule-toggle:focus-visible{outline-offset:-1px}
+.rule-glyph{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid color-mix(in srgb, var(--ink) 13%, transparent);background:var(--sheet);display:grid;place-items:center;color:var(--ink);transition:border-color .2s,color .2s,background .2s}
+.rule-glyph svg{width:18px;height:18px;display:block}
+.rule.is-open .rule-glyph,.rule.is-peer .rule-glyph,.rule:hover .rule-glyph{border-color:var(--ver);color:var(--ver);background:var(--paper)}
+.rule-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.rule-name{font-size:13.5px;font-weight:500;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-cap{font-size:12px;line-height:1.4;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-count{flex:none;font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums;min-width:15px;text-align:right;margin-right:2px}
+.rule-btns{flex:none;display:flex;gap:1px;padding-right:4px}
+.mini{width:24px;height:28px;border:0;background:transparent;border-radius:7px;color:var(--ink-2);display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s,color .15s,opacity .15s}
+.mini svg{width:13px;height:13px;display:block}
+.mini:hover:not(:disabled){background:color-mix(in srgb, var(--ink) 8%, transparent);color:var(--ink)}
+.mini:disabled{opacity:.24;cursor:default}
+.rule-extra{display:none;padding:1px 8px 12px 36px}
+.rule.is-open .rule-extra{display:block}
+.extra-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ink-2)}
+.extra-line+.extra-line{margin-top:8px}
+.extra-items{line-height:1.65}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--sheet)}
+.seg button{border:0;background:transparent;font-size:12px;line-height:1.3;padding:4px 10px;color:var(--ink-2);cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#F6F7F0}
+.link-danger{border:0;background:transparent;padding:0;margin-left:auto;font-size:12px;color:var(--ink-2);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb, var(--ink) 30%, transparent)}
+.link-danger:hover{color:var(--ver)}
+
+.add-wrap{position:relative;margin-top:10px}
+.add-btn{width:100%;display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px dashed color-mix(in srgb, var(--ink) 26%, transparent);border-radius:11px;background:transparent;color:var(--ink-2);font-size:12.5px;line-height:1.4;cursor:pointer;transition:border-color .18s,color .18s,background .18s}
+.add-btn:hover{border-color:var(--ink);color:var(--ink);background:color-mix(in srgb, var(--sheet) 60%, transparent)}
+.add-btn svg{width:14px;height:14px}
+.pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:var(--sheet);border:1px solid var(--line);border-radius:13px;padding:6px;box-shadow:0 20px 44px -24px rgba(21,35,27,.5);z-index:30}
+.pop[hidden]{display:none}
+.pop-cap{font-size:12px;color:var(--ink-2);padding:6px 10px 4px}
+.pop-opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:transparent;border-radius:9px;padding:8px 10px;cursor:pointer}
+.pop-opt:hover:not(:disabled){background:var(--paper)}
+.pop-opt:disabled{opacity:.55;cursor:default}
+.pop-opt .g{flex:none;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--sheet);display:grid;place-items:center}
+.pop-opt .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.pop-opt .t1{font-size:12.5px;font-weight:500}
+.pop-opt .t2{font-size:12px;color:var(--ink-2)}
+.pop-opt .tag{font-size:12px;color:var(--ver);flex:none}
+.pop-opt:disabled .tag{color:var(--ink-2)}
+.rules-foot{margin:10px 0 0;font-size:12px;line-height:1.65;color:var(--ink-2)}
+.drop-line{position:absolute;left:8px;right:8px;height:2px;background:var(--ver);border-radius:2px;pointer-events:none;z-index:6}
+
+.preview-panel{padding:22px 24px 16px;display:flex;flex-direction:column;min-width:0}
+.pv-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.pv-title{font-family:var(--serif);font-weight:600;font-size:18px;letter-spacing:.03em;margin:0;line-height:1.4}
+.toggle{position:relative;display:grid;grid-template-columns:1fr 1fr;background:var(--sheet);border:1px solid var(--line);border-radius:999px;padding:3px;width:148px;flex:none}
+.toggle .thumb{position:absolute;top:3px;left:3px;width:calc(50% - 3px);height:calc(100% - 6px);background:var(--ink);border-radius:999px;transform:translateX(100%);transition:transform .3s var(--ease)}
+.toggle.before .thumb{transform:translateX(0)}
+.toggle button{position:relative;z-index:1;border:0;background:transparent;padding:5px 0;font-weight:500;font-size:12px;line-height:1.3;color:var(--ink-2);cursor:pointer;border-radius:999px;transition:color .2s}
+.toggle button[aria-pressed="true"]{color:#F6F7F0}
+
+.surface{position:relative;border-radius:16px;border:1px solid color-mix(in srgb, var(--ink) 13%, transparent);padding:16px;overflow:hidden;
+  background-color:#E8EDDF;
+  background-image:radial-gradient(color-mix(in srgb, var(--ink) 12%, transparent) 1px, transparent 1.3px);
+  background-size:16px 16px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5);
+}
+.canvas{position:relative;width:100%;height:360px}
+.zone{position:absolute;left:0;top:0;border:1px solid color-mix(in srgb, var(--ink) 15%, transparent);background:color-mix(in srgb, var(--sheet) 66%, transparent);border-radius:12px;z-index:1;
+  transition:transform .5s var(--ease), width .5s var(--ease), height .5s var(--ease), opacity .25s ease, border-color .2s ease, background-color .2s ease}
+.zone-label{position:absolute;left:10px;top:8px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;line-height:1;color:var(--ink-2);white-space:nowrap;transition:color .2s}
+.zone-label i{width:6px;height:6px;border-radius:2px;background:color-mix(in srgb, var(--ink) 40%, transparent);transition:background .2s}
+.zone.is-empty{opacity:0;pointer-events:none}
+.zone.is-hi{border-color:var(--ver);background:var(--sheet)}
+.zone.is-hi .zone-label{color:var(--ink)}
+.zone.is-hi .zone-label i{background:var(--ver)}
+.focusing .zone:not(.is-hi):not(.is-empty){opacity:.32}
+.view-before .zone{opacity:0 !important;pointer-events:none}
+.no-zones .zone{opacity:0 !important;pointer-events:none}
+
+.icon{position:absolute;left:0;top:0;width:59px;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:2;transition:transform .52s var(--ease), opacity .22s ease;will-change:transform}
+.tile{width:42px;height:42px;border-radius:10px;background:var(--sheet);border:1px solid color-mix(in srgb, var(--ink) 14%, transparent);display:grid;place-items:center;color:var(--ink);transition:border-color .2s,color .2s}
+.icon:hover .tile{border-color:var(--ink)}
+.tile svg{width:22px;height:22px;display:block}
+.icon-label{font-size:11.5px;line-height:1.25;color:var(--ink);max-width:59px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.focusing .icon:not(.is-hi){opacity:.28}
+
+.pinned{position:absolute;right:10px;top:6px;width:64px;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:3;transition:opacity .22s}
+.pinned .tile{position:relative;background:transparent;border:1px dashed color-mix(in srgb, var(--ink) 36%, transparent)}
+.pinned .tile svg{width:20px;height:20px}
+.pin-badge{position:absolute;top:-7px;right:-7px;width:19px;height:19px;border-radius:50%;background:var(--ver);color:#FFF6F0;display:grid;place-items:center;border:2px solid var(--paper)}
+.pin-badge svg{width:9px !important;height:9px !important}
+.pinned .icon-label{color:var(--ink-2)}
+.pin-note{font-size:11px;line-height:1.1;color:var(--ink-2);margin-top:-1px}
+.canvas.no-rail .pinned,.canvas.no-rail .stamp{display:none}
+
+.stamp{position:absolute;top:102px;right:1px;z-index:4;display:flex;flex-direction:column;align-items:center;gap:2px;
+  color:var(--ver);border:2px solid var(--ver);outline:1px solid var(--ver);outline-offset:2px;border-radius:9px;
+  padding:6px 9px 5px;font-family:var(--serif);font-weight:600;font-size:15px;line-height:1.2;letter-spacing:.1em;
+  transform:rotate(-6deg);opacity:0;pointer-events:none;transition:opacity .2s ease;
+  background:color-mix(in srgb, var(--paper) 30%, transparent)}
+.stamp small{font-family:var(--sans);font-weight:400;font-size:11px;letter-spacing:.02em;line-height:1.2;opacity:.85}
+.is-applied .stamp{opacity:.94;animation:stampIn .5s cubic-bezier(.2,1.3,.3,1) both}
+.view-before .stamp{display:none}
+@keyframes stampIn{
+  0%{opacity:0;transform:rotate(-14deg) scale(1.4)}
+  62%{opacity:.96;transform:rotate(-5deg) scale(.96)}
+  100%{opacity:.94;transform:rotate(-6deg) scale(1)}
+}
+
+.strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:0 2px;font-size:12px;color:var(--ink-2)}
+.strip-left{display:inline-flex;align-items:center;gap:5px}
+.strip-left svg{width:12px;height:12px;flex:none}
+.strip-right{display:inline-flex;align-items:center;gap:14px}
+.ctl{display:inline-flex;align-items:center;gap:6px}
+.switch{position:relative;width:28px;height:16px;border:1px solid var(--line);background:var(--sheet);border-radius:999px;padding:0;cursor:pointer;transition:background .2s,border-color .2s;flex:none}
+.switch i{position:absolute;top:1.5px;left:2px;width:11px;height:11px;border-radius:50%;background:var(--ink-2);transition:transform .22s var(--ease),background .2s}
+.switch[aria-checked="true"]{background:var(--ink);border-color:var(--ink)}
+.switch[aria-checked="true"] i{transform:translateX(11px);background:#F6F7F0}
+.spacing{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--sheet)}
+.spacing button{border:0;background:transparent;padding:2px 8px;font-size:12px;line-height:1.5;color:var(--ink-2);cursor:pointer}
+.spacing button+button{border-left:1px solid var(--line)}
+.spacing button[aria-pressed="true"]{background:var(--ink);color:#F6F7F0}
+
+.actionbar{display:flex;align-items:center;gap:14px;margin-top:auto;padding-top:14px;border-top:1px solid var(--line)}
+.actionbar{margin-top:14px}
+.undo{flex:none;display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:7px 9px 7px 8px;border-radius:9px;font-size:12.5px;line-height:1.4;color:var(--ink);cursor:pointer;transition:background .16s,opacity .2s}
+.undo:hover:not(:disabled){background:color-mix(in srgb, var(--ink) 7%, transparent)}
+.undo:disabled{opacity:.32;cursor:default}
+.undo svg{width:14px;height:14px}
+.bar-note{flex:1;min-width:0;margin:0;font-size:12px;line-height:1.55;color:var(--ink-2)}
+.cta{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;background:var(--ver);color:#FFF8F3;font-weight:500;font-size:14px;line-height:1.4;padding:11px 20px;cursor:pointer;letter-spacing:.02em;box-shadow:0 10px 22px -12px rgba(191,58,27,.7);transition:background .18s,transform .08s,box-shadow .18s}
+.cta:hover:not(:disabled){background:var(--ver-deep)}
+.cta:active:not(:disabled){transform:translateY(1px)}
+.cta svg{width:15px;height:15px;display:block}
+.cta.is-done{background:var(--ink);color:#F6F7F0;box-shadow:none;cursor:default}
+
+@media (max-width:1120px){
+  .body{grid-template-columns:1fr}
+  .rules-panel{border-right:0;border-bottom:1px solid var(--line);padding:22px 24px 18px}
+  .preview-panel{padding:20px 24px 16px}
+}
+@media (max-width:680px){
+  body{padding:10px}
+  .titlebar{height:auto;min-height:50px;flex-wrap:wrap;padding:9px 10px 8px 14px;row-gap:8px}
+  .brand{margin-right:8px}
+  .scene-cap{display:none}
+  .win-ctrl{display:none}
+  .rules-panel,.preview-panel{padding:16px 14px}
+  .rules-title{font-size:19px}
+  .surface{overflow-x:auto;overflow-y:hidden}
+  .canvas{min-width:600px}
+  .pv-head{flex-wrap:wrap;gap:8px}
+  .strip-right{gap:10px}
+  .actionbar{flex-wrap:wrap;gap:10px}
+  .bar-note{order:3;flex-basis:100%}
+  .cta{flex:1}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <main class="app" id="app" aria-label="桌序，Windows 桌面整理器">
+    <header class="titlebar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="3" y="4" width="16" height="2.6" rx="1.3" fill="currentColor"/>
+          <rect x="3" y="10.4" width="11.5" height="2.6" rx="1.3" fill="currentColor"/>
+          <rect x="3" y="16.8" width="6.5" height="2.6" rx="1.3" fill="currentColor"/>
+          <circle cx="19" cy="18.1" r="2.8" fill="#BF3A1B"/>
+        </svg>
+        <span class="brand-name">桌序</span>
+      </div>
+      <div class="scene-wrap">
+        <span class="scene-cap" id="sceneCap">场景</span>
+        <div class="scenes" role="group" aria-labelledby="sceneCap">
+          <button class="scene" type="button" data-scene="default" aria-pressed="true">默认</button>
+          <button class="scene" type="button" data-scene="work" aria-pressed="false">工作</button>
+          <button class="scene" type="button" data-scene="material" aria-pressed="false">素材</button>
+        </div>
+      </div>
+      <div class="win-ctrl" aria-hidden="true">
+        <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></span>
+        <span><svg width="11" height="11" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></span>
+        <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></span>
+      </div>
+    </header>
+
+    <div class="body">
+      <section class="rules-panel" aria-labelledby="rulesTitle">
+        <h1 class="rules-title" id="rulesTitle">先放什么，你说了算。</h1>
+        <p class="rules-sub">从上往下依次匹配。拖动左边的手柄改顺序，点开一条能改它的组内排法。</p>
+        <div class="rule-list" id="ruleList"></div>
+        <div class="add-wrap">
+          <button class="add-btn" id="addBtn" type="button" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>再加一条规则</span>
+          </button>
+          <div class="pop" id="pop" hidden></div>
+        </div>
+        <p class="rules-foot">带图钉的图标固定在原位，不参与整理；没命中任何规则的，自动落进「其他」。</p>
+      </section>
+
+      <section class="preview-panel" aria-labelledby="pvTitle">
+        <div class="pv-head">
+          <h2 class="pv-title" id="pvTitle">桌面预览</h2>
+          <div class="toggle" id="viewToggle" role="group" aria-label="预览视图">
+            <span class="thumb" aria-hidden="true"></span>
+            <button type="button" id="tglBefore" aria-pressed="false">整理前</button>
+            <button type="button" id="tglAfter" aria-pressed="true">整理后</button>
+          </div>
+        </div>
+        <div class="surface" id="surface">
+          <div class="canvas" id="canvas">
+            <div class="stamp" id="stamp" aria-hidden="true"><span>已整理</span><small id="stampTime"></small></div>
+          </div>
+        </div>
+        <div class="strip">
+          <div class="strip-left" id="statsLeft"></div>
+          <div class="strip-right">
+            <span class="ctl"><span id="zoneLbl">分组框</span><button class="switch" id="zoneSwitch" type="button" role="switch" aria-checked="true" aria-labelledby="zoneLbl"><i></i></button></span>
+            <span class="ctl"><span id="gapLbl">组间距</span><span class="spacing" role="group" aria-labelledby="gapLbl">
+              <button type="button" data-gap="near" aria-pressed="true">紧凑</button>
+              <button type="button" data-gap="loose" aria-pressed="false">留白</button>
+            </span></span>
+          </div>
+        </div>
+        <div class="actionbar">
+          <button class="undo" id="undoBtn" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.5h9.2a5 5 0 0 1 0 10H8M4.5 9.5l3.6-3.6M4.5 9.5l3.6 3.6"/></svg>
+            <span>撤销整理</span>
+          </button>
+          <p class="bar-note" id="barNote"></p>
+          <button class="cta" id="ctaBtn" type="button"><span>就按这样整理</span></button>
+        </div>
+      </section>
+    </div>
+  </main>
+  <p class="shot-cap">桌序 · Windows 桌面整理器 — 可交互界面原型，拖动规则、切换视图、点「就按这样整理」都能试</p>
+</div>
+<div id="live" class="sr-only" aria-live="polite"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  var GLYPHS = {
+    monitor:'<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/>',
+    bin:'<path d="M4.5 7h15M9.5 7V4.8h5V7M6.8 7l.9 12.2h8.6L17.2 7M10 10.8v5M14 10.8v5"/>',
+    sliders:'<path d="M4.5 6.5h5.2M13.3 6.5h6.2M4.5 12h11.1M19.5 12h.1M4.5 17.5h3.3M11.7 17.5h7.8"/><circle cx="11.5" cy="6.5" r="1.9"/><circle cx="17.1" cy="12" r="1.9"/><circle cx="9.5" cy="17.5" r="1.9"/>',
+    folder:'<path d="M3.5 7.6a2 2 0 0 1 2-2h4.1l2 2.4h6.9a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+    globe:'<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.9 2.5 2.9 14.5 0 17M12 3.5c-2.9 2.5-2.9 14.5 0 17"/>',
+    chat:'<path d="M4 7.2a2.7 2.7 0 0 1 2.7-2.7h10.6A2.7 2.7 0 0 1 20 7.2v6.6a2.7 2.7 0 0 1-2.7 2.7H11l-4.6 3.4V16.5h-.4A2 2 0 0 1 4 13.8z"/><path d="M8.2 8.8h7.6M8.2 12h4.8"/>',
+    apps:'<rect x="4" y="4" width="7" height="7" rx="1.9"/><rect x="13" y="4" width="7" height="7" rx="1.9"/><rect x="4" y="13" width="7" height="7" rx="1.9"/><rect x="13" y="13" width="7" height="7" rx="1.9"/>',
+    code:'<path d="M8.6 7.2 4.2 12l4.4 4.8M15.4 7.2 19.8 12l-4.4 4.8M13.5 5.6l-3 12.8"/>',
+    music:'<path d="M9.2 17.8V6.6l9.6-2v11"/><circle cx="6.7" cy="17.8" r="2.5"/><circle cx="16.3" cy="15.6" r="2.5"/>',
+    doc:'<path d="M6.6 3.5H14l4 4V19a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 19V5.1a1.6 1.6 0 0 1 1.6-1.6z"/><path d="M14 3.5v4.4h4.1M8.6 12h6.8M8.6 15.6h4.6"/>',
+    sheet:'<path d="M6.6 3.5H14l4 4V19a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 19V5.1a1.6 1.6 0 0 1 1.6-1.6z"/><path d="M14 3.5v4.4h4.1M8.4 12h7.2v5.4H8.4zM8.4 14.7h7.2M12 12v5.4"/>',
+    pdf:'<path d="M6.6 3.5H14l4 4V19a1.6 1.6 0 0 1-1.6 1.6H6.6A1.6 1.6 0 0 1 5 19V5.1a1.6 1.6 0 0 1 1.6-1.6z"/><path d="M14 3.5v4.4h4.1M8.6 11.2h6.8M8.6 14.2h3.4"/>',
+    image:'<rect x="3.5" y="5" width="17" height="14" rx="2.2"/><circle cx="9" cy="10" r="1.5"/><path d="M4.6 17.2l4.3-4.3 3.5 3.4 2.5-2.4 4.4 4.2"/>',
+    wave:'<path d="M4 10.2v3.6M7.3 7.4v9.2M10.6 4.8v14.4M13.9 8v8M17.2 5.8v12.4M20.3 10v4"/>',
+    archive:'<rect x="4" y="4.5" width="16" height="15" rx="2.2"/><path d="M12 4.5v4.2M10 8.7h4M10 11.4h4M10 14.1h4"/>',
+    installer:'<path d="M4 6.8 12 3.6l8 3.2v10.4l-8 3.2-8-3.2z"/><path d="M4 6.8l8 3.2 8-3.2M12 10v7.4M9.2 14.6 12 17.4l2.8-2.8"/>',
+    note:'<path d="M5.2 5A1.7 1.7 0 0 1 6.9 3.3h6.8L19 8.6V19a1.7 1.7 0 0 1-1.7 1.7H6.9A1.7 1.7 0 0 1 5.2 19z"/><path d="M13.7 3.3v5.3H19M8.7 12.6h6.2M8.7 15.7h4"/>',
+    data:'<rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2.2"/><path d="M3.6 9.4h16.8M3.6 14.4h16.8M9.4 4.6v14.8M14.8 4.6v14.8"/>',
+    other:'<rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="2.6 3.2"/><path d="M9 12h.01M12 12h.01M15 12h.01" stroke-width="2.5"/>',
+    pin:'<path d="M9.3 4.2h5.4v1.5l-1 1.1v4.1l2.4 3v1.3H7.9v-1.3l2.4-3V6.8l-1-1.1zM12 15.2v5.6"/>',
+    plus:'<path d="M12 5v14M5 12h14"/>',
+    chevUp:'<path d="M6.5 14.5 12 9.5l5.5 5"/>',
+    chevDown:'<path d="M6.5 9.5 12 14.5l5.5-5"/>',
+    check:'<path d="M4.5 12.5 9.8 17.6 19.5 6.8"/>'
+  };
+
+  function icon(name, size, sw){
+    return '<svg viewBox="0 0 24 24" width="'+(size||22)+'" height="'+(size||22)+'" fill="none" stroke="currentColor" stroke-width="'+(sw||1.7)+'" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+GLYPHS[name]+'</svg>';
+  }
+
+  var ITEMS = [
+    {id:'pc', name:'此电脑', cat:'sys', glyph:'monitor', t:31},
+    {id:'bin', name:'回收站', cat:'sys', glyph:'bin', t:30},
+    {id:'panel', name:'控制面板', cat:'sys', glyph:'sliders', t:29},
+    {id:'work', name:'工作', cat:'folder', glyph:'folder', t:88},
+    {id:'design', name:'设计素材', cat:'folder', glyph:'folder', t:96},
+    {id:'proj', name:'项目 A', cat:'folder', glyph:'folder', t:74},
+    {id:'contract', name:'合同', cat:'folder', glyph:'folder', t:63},
+    {id:'browser', name:'浏览器', cat:'app', glyph:'globe', t:90},
+    {id:'wechat', name:'微信', cat:'app', glyph:'chat', t:91},
+    {id:'office', name:'办公套件', cat:'app', glyph:'apps', t:70},
+    {id:'code', name:'代码编辑器', cat:'app', glyph:'code', t:86},
+    {id:'music', name:'音乐', cat:'app', glyph:'music', t:41},
+    {id:'weekly', name:'周报', cat:'doc', glyph:'doc', t:98},
+    {id:'quote', name:'报价单', cat:'doc', glyph:'sheet', t:80},
+    {id:'proposal', name:'方案', cat:'doc', glyph:'pdf', t:76},
+    {id:'poster', name:'海报', cat:'media', glyph:'image', t:93},
+    {id:'shot1', name:'截图 1', cat:'media', glyph:'image', t:87},
+    {id:'record', name:'录音', cat:'media', glyph:'wave', t:94},
+    {id:'zip', name:'素材包', cat:'pack', glyph:'archive', t:60},
+    {id:'setup', name:'安装程序', cat:'pack', glyph:'installer', t:52},
+    {id:'todo', name:'临时清单', cat:'note', glyph:'note', t:45},
+    {id:'idea', name:'灵感速记', cat:'note', glyph:'note', t:97},
+    {id:'minutes', name:'会议纪要', cat:'note', glyph:'note', t:89},
+    {id:'expense', name:'报销明细', cat:'data', glyph:'data', t:58},
+    {id:'clients', name:'客户名单', cat:'data', glyph:'data', t:66}
+  ];
+
+  var RULES = {
+    sys:{name:'系统图标', cap:'此电脑、回收站、控制面板'},
+    folder:{name:'文件夹', cap:'含指向文件夹的快捷方式'},
+    app:{name:'软件快捷方式', cap:'浏览器、微信、办公套件…'},
+    doc:{name:'文档', cap:'Word、Excel、PDF、TXT'},
+    media:{name:'图片与音频', cap:'JPG、PNG、WAV…'},
+    pack:{name:'压缩包与安装包', cap:'ZIP、RAR、EXE、MSI'},
+    other:{name:'其他 / 未匹配', cap:'没命中上面规则的图标', catchAll:true},
+    note:{name:'文本与笔记', cap:'TXT、MD · 可随时加入', opt:true},
+    data:{name:'表格与数据', cap:'CSV · 可随时加入', opt:true}
+  };
+  var RULE_GLYPH = {sys:'monitor', folder:'folder', app:'apps', doc:'doc', media:'image', pack:'archive', other:'other', note:'note', data:'data'};
+
+  var BEFORE_ORDER = ['proposal','work','wechat','poster','pc','bin','idea','browser','weekly','shot1','design','music','quote','zip','todo','panel','office','record','proj','expense','setup','contract','clients','minutes','code'];
+
+  var ADD_TPL = [
+    {id:'note', title:'文本与笔记', desc:'.txt / .md 的零散笔记'},
+    {id:'data', title:'表格与数据', desc:'.csv 表格文件'}
+  ];
+
+  var SCENE_NAME = {default:'默认', work:'工作', material:'素材'};
+
+  var state = {
+    scene:'default',
+    orders:{
+      default:['sys','folder','app','doc','media','pack','other'],
+      work:['folder','doc','app','pack','sys','media','other'],
+      material:['media','folder','pack','app','doc','sys','other']
+    },
+    sorts:{},
+    gap:'near',
+    showZones:true,
+    view:'after',
+    expanded:null,
+    applied:false,
+    appliedSig:'',
+    popOpen:false
+  };
+  var barFlash = '';
+
+  var CW = 59, CH = 72, ZP = 10, ZT = 9, ZH = 22, ZB = 5, RAIL = 88, GAP_NEAR = 12, GAP_LOOSE = 18;
+
+  var app = document.getElementById('app');
+  var canvas = document.getElementById('canvas');
+  var ruleList = document.getElementById('ruleList');
+  var addBtn = document.getElementById('addBtn');
+  var pop = document.getElementById('pop');
+  var ctaBtn = document.getElementById('ctaBtn');
+  var undoBtn = document.getElementById('undoBtn');
+  var barNote = document.getElementById('barNote');
+  var stampTime = document.getElementById('stampTime');
+  var statsLeft = document.getElementById('statsLeft');
+  var zoneSwitch = document.getElementById('zoneSwitch');
+  var tglBefore = document.getElementById('tglBefore');
+  var tglAfter = document.getElementById('tglAfter');
+  var viewToggle = document.getElementById('viewToggle');
+  var live = document.getElementById('live');
+
+  var iconEls = new Map();
+  var zoneEls = new Map();
+  var current = null;
+  var lastW = -1;
+
+  function announce(msg){ live.textContent = ''; window.setTimeout(function(){ live.textContent = msg; }, 30); }
+
+  function activeOrder(){ return state.orders[state.scene]; }
+
+  function stateSig(){
+    var order = activeOrder();
+    return order.map(function(id){ return id + ':' + (state.sorts[id] || 'name'); }).join(',') + '|' + state.gap;
+  }
+
+  function syncToggle(){
+    var after = state.view === 'after';
+    viewToggle.classList.toggle('before', !after);
+    tglAfter.setAttribute('aria-pressed', after ? 'true' : 'false');
+    tglBefore.setAttribute('aria-pressed', after ? 'false' : 'true');
+  }
+
+  function syncScenes(){
+    document.querySelectorAll('.scene').forEach(function(b){
+      b.setAttribute('aria-pressed', b.dataset.scene === state.scene ? 'true' : 'false');
+    });
+  }
+
+  function syncStrip(){
+    statsLeft.innerHTML = icon('pin',12,1.8) + '<span>已固定 1 个，待整理 ' + ITEMS.length + ' 个</span>';
+    zoneSwitch.setAttribute('aria-checked', state.showZones ? 'true' : 'false');
+    document.querySelectorAll('.spacing button').forEach(function(b){
+      b.setAttribute('aria-pressed', b.dataset.gap === state.gap ? 'true' : 'false');
+    });
+    canvas.classList.toggle('no-zones', !state.showZones);
+  }
+
+  function computeGroups(){
+    var order = activeOrder();
+    var groups = {};
+    order.forEach(function(id){ groups[id] = []; });
+    var ruleOf = new Map();
+    ITEMS.forEach(function(it){
+      var target = null;
+      for(var i=0;i<order.length;i++){
+        var rid = order[i];
+        if(rid === 'other') continue;
+        if(it.cat === rid){ target = rid; break; }
+      }
+      if(!target){ target = order.indexOf('other') >= 0 ? 'other' : order[order.length-1]; }
+      if(!groups[target]) groups[target] = [];
+      groups[target].push(it);
+      ruleOf.set(it.id, target);
+    });
+    order.forEach(function(rid){
+      var s = state.sorts[rid] || 'name';
+      groups[rid].sort(function(a,b){
+        return s === 'time' ? (b.t - a.t) : a.name.localeCompare(b.name, 'zh-Hans-CN');
+      });
+    });
+    return {groups:groups, ruleOf:ruleOf};
+  }
+
+  function layout(groups){
+    var W = Math.max(240, canvas.clientWidth || 776);
+    var rail = W < 400 ? 0 : RAIL;
+    var flowW = W - rail;
+    var gap = state.gap === 'loose' ? GAP_LOOSE : GAP_NEAR;
+    var maxCols = Math.max(1, Math.min(5, Math.floor((flowW - 2*ZP) / CW)));
+    var curX = 0, curY = 0, rowH = 0, maxX = 0;
+    var zones = [], pos = new Map();
+    activeOrder().forEach(function(rid){
+      var arr = groups[rid] || [];
+      if(!arr.length) return;
+      var cols = Math.min(arr.length, maxCols);
+      var rows = Math.ceil(arr.length / cols);
+      var w = cols * CW + 2 * ZP;
+      var h = ZT + ZH + rows * CH + ZB;
+      if(curX > 0 && curX + gap + w > flowW){ curX = 0; curY += rowH + gap; rowH = 0; }
+      zones.push({id:rid, x:curX, y:curY, w:w, h:h});
+      arr.forEach(function(it, i){
+        var c = i % cols, r = Math.floor(i / cols);
+        pos.set(it.id, {x: curX + ZP + c * CW, y: curY + ZT + ZH + r * CH, rule: rid});
+      });
+      curX += w + gap;
+      if(h > rowH) rowH = h;
+      if(curX - gap > maxX) maxX = curX - gap;
+    });
+    var arrangedH = curY + rowH;
+    var bMaxCols = Math.min(6, Math.max(1, Math.floor(flowW / CW)));
+    var beforeRows = Math.ceil(ITEMS.length / bMaxCols);
+    var H = Math.max(arrangedH, beforeRows * CH, 300);
+    return {zones:zones, pos:pos, H:H, gap:gap, rail:rail, flowW:flowW, beforeRows:beforeRows};
+  }
+
+  function initStage(){
+    Object.keys(RULES).forEach(function(rid){
+      var z = document.createElement('div');
+      z.className = 'zone is-empty';
+      z.dataset.rule = rid;
+      z.innerHTML = '<span class="zone-label"><i></i>' + RULES[rid].name + '</span>';
+      z.addEventListener('mouseenter', function(){ if(state.view === 'after') focusRule(rid); });
+      z.addEventListener('mouseleave', function(){ clearFocus(); });
+      canvas.appendChild(z);
+      zoneEls.set(rid, z);
+    });
+    ITEMS.forEach(function(it){
+      var el = document.createElement('div');
+      el.className = 'icon';
+      el.dataset.id = it.id;
+      el.dataset.rule = '';
+      el.title = it.name;
+      el.innerHTML = '<span class="tile">' + icon(it.glyph, 22, 1.65) + '</span><span class="icon-label">' + it.name + '</span>';
+      el.addEventListener('mouseenter', function(){ if(state.view === 'after') focusRule(el.dataset.rule); });
+      el.addEventListener('mouseleave', function(){ clearFocus(); });
+      canvas.appendChild(el);
+      iconEls.set(it.id, el);
+    });
+    var pin = document.createElement('div');
+    pin.className = 'pinned';
+    pin.title = '已固定：不参与整理，位置不变';
+    pin.innerHTML = '<span class="tile">' + icon('note', 20, 1.6) + '<span class="pin-badge">' + icon('pin', 9, 2.1) + '</span></span><span class="icon-label">本周待办</span><span class="pin-note">已固定</span>';
+    canvas.appendChild(pin);
+  }
+
+  function focusRule(rid){
+    if(!rid || state.view === 'before') return;
+    canvas.classList.add('focusing');
+    Object.keys(RULES).forEach(function(k){
+      var z = zoneEls.get(k);
+      z.classList.toggle('is-hi', k === rid);
+    });
+    iconEls.forEach(function(el){ el.classList.toggle('is-hi', el.dataset.rule === rid); });
+    ruleList.querySelectorAll('.rule').forEach(function(r){ r.classList.toggle('is-peer', r.dataset.id === rid); });
+  }
+  function clearFocus(){
+    canvas.classList.remove('focusing');
+    zoneEls.forEach(function(z){ z.classList.remove('is-hi'); });
+    iconEls.forEach(function(el){ el.classList.remove('is-hi'); });
+    ruleList.querySelectorAll('.rule.is-peer').forEach(function(r){ r.classList.remove('is-peer'); });
+  }
+
+  function renderRules(){
+    var order = activeOrder();
+    var g = computeGroups();
+    ruleList.innerHTML = '';
+    order.forEach(function(rid, idx){
+      var meta = RULES[rid];
+      var items = g.groups[rid] || [];
+      var open = state.expanded === rid;
+      var sort = state.sorts[rid] || 'name';
+      var el = document.createElement('div');
+      el.className = 'rule' + (open ? ' is-open' : '');
+      el.dataset.id = rid;
+      var listText;
+      if(items.length){
+        listText = '包含：' + items.map(function(i){ return i.name; }).join('、');
+      } else {
+        listText = meta.catchAll ? '现在每个图标都命中了规则，这里空着。' : '还没有图标命中这条规则。';
+      }
+      el.innerHTML =
+        '<div class="rule-row">' +
+          '<span class="grip" title="拖动调整顺序" aria-hidden="true"><svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor"><circle cx="2.5" cy="3" r="1.3"/><circle cx="7.5" cy="3" r="1.3"/><circle cx="2.5" cy="8" r="1.3"/><circle cx="7.5" cy="8" r="1.3"/><circle cx="2.5" cy="13" r="1.3"/><circle cx="7.5" cy="13" r="1.3"/></svg></span>' +
+          '<button class="rule-toggle" type="button" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + meta.name + '，' + items.length + ' 个图标，' + (open ? '收起设置' : '展开设置') + '">' +
+            '<span class="rule-glyph">' + icon(RULE_GLYPH[rid], 18, 1.6) + '</span>' +
+            '<span class="rule-text"><span class="rule-name">' + meta.name + '</span><span class="rule-cap">' + meta.cap + '</span></span>' +
+            '<span class="rule-count">' + items.length + '</span>' +
+          '</button>' +
+          '<span class="rule-btns">' +
+            '<button class="mini up" type="button" aria-label="上移「' + meta.name + '」"' + (idx === 0 ? ' disabled' : '') + '>' + icon('chevUp', 13, 2) + '</button>' +
+            '<button class="mini down" type="button" aria-label="下移「' + meta.name + '」"' + (idx === order.length - 1 ? ' disabled' : '') + '>' + icon('chevDown', 13, 2) + '</button>' +
+          '</span>' +
+        '</div>' +
+        '<div class="rule-extra">' +
+          '<div class="extra-line"><span>组内排法</span><span class="seg" role="group" aria-label="' + meta.name + ' 组内排法">' +
+            '<button type="button" data-sort="name" aria-pressed="' + (sort === 'name' ? 'true' : 'false') + '">按名称</button>' +
+            '<button type="button" data-sort="time" aria-pressed="' + (sort === 'time' ? 'true' : 'false') + '">按修改时间</button>' +
+          '</span>' + (meta.opt ? '<button class="link-danger" type="button" data-remove>移除规则</button>' : '') + '</div>' +
+          '<div class="extra-line extra-items">' + listText + '</div>' +
+        '</div>';
+      el.querySelector('.rule-toggle').addEventListener('click', function(){
+        state.expanded = open ? null : rid;
+        renderRules();
+      });
+      var up = el.querySelector('.up');
+      if(up) up.addEventListener('click', function(){ moveRule(idx, -1); });
+      var down = el.querySelector('.down');
+      if(down) down.addEventListener('click', function(){ moveRule(idx, 1); });
+      el.querySelectorAll('[data-sort]').forEach(function(b){
+        b.addEventListener('click', function(){
+          state.sorts[rid] = b.dataset.sort;
+          barFlash = '';
+          renderRules();
+          paint();
+          announce('「' + meta.name + '」改为' + (b.dataset.sort === 'time' ? '按修改时间排。' : '按名称排。'));
+        });
+      });
+      var rm = el.querySelector('[data-remove]');
+      if(rm) rm.addEventListener('click', function(){ removeRule(rid); });
+      el.querySelector('.grip').addEventListener('pointerdown', function(e){ startDrag(e, rid, el); });
+      el.addEventListener('mouseenter', function(){ if(!drag) focusRule(rid); });
+      el.addEventListener('mouseleave', function(){ if(!drag) clearFocus(); });
+      ruleList.appendChild(el);
+    });
+    syncPop();
+  }
+
+  function moveRule(idx, dir){
+    var order = activeOrder();
+    var j = idx + dir;
+    if(j < 0 || j >= order.length) return;
+    var t = order[idx]; order[idx] = order[j]; order[j] = t;
+    barFlash = '';
+    var rid = order[j];
+    renderRules();
+    paint();
+    var nb = ruleList.querySelector('.rule[data-id="' + rid + '"] .' + (dir < 0 ? 'up' : 'down'));
+    if(nb && !nb.disabled) nb.focus();
+    announce('「' + RULES[rid].name + '」已' + (dir < 0 ? '上移' : '下移') + '到第 ' + (j + 1) + ' 位。');
+  }
+
+  function removeRule(rid){
+    Object.keys(state.orders).forEach(function(sc){
+      state.orders[sc] = state.orders[sc].filter(function(id){ return id !== rid; });
+    });
+    if(state.expanded === rid) state.expanded = null;
+    state.popOpen = false;
+    barFlash = '';
+    renderRules();
+    paint();
+    announce('已移除「' + RULES[rid].name + '」，它的图标回到了「其他」。');
+  }
+
+  function addRule(rid){
+    if(activeOrder().indexOf(rid) >= 0) return;
+    Object.keys(state.orders).forEach(function(sc){
+      var arr = state.orders[sc];
+      var i = arr.indexOf('other');
+      arr.splice(i < 0 ? arr.length : i, 0, rid);
+    });
+    state.sorts[rid] = 'name';
+    state.popOpen = false;
+    barFlash = '';
+    renderRules();
+    paint();
+    announce('已加入「' + RULES[rid].name + '」，排在「其他」前面。');
+  }
+
+  function syncPop(){
+    addBtn.setAttribute('aria-expanded', state.popOpen ? 'true' : 'false');
+    pop.hidden = !state.popOpen;
+    if(!state.popOpen) return;
+    var order = activeOrder();
+    var html = '<div class="pop-cap">新规则会排在「其他」前面</div>';
+    ADD_TPL.forEach(function(t){
+      var added = order.indexOf(t.id) >= 0;
+      var n = ITEMS.filter(function(it){ return it.cat === t.id; }).length;
+      html += '<button class="pop-opt" type="button" data-add="' + t.id + '"' + (added ? ' disabled' : '') + '>' +
+        '<span class="g">' + icon(RULE_GLYPH[t.id], 16, 1.6) + '</span>' +
+        '<span class="tx"><span class="t1">' + t.title + '</span><span class="t2">' + t.desc + '</span></span>' +
+        '<span class="tag">' + (added ? '已加入' : n + ' 个可归入') + '</span></button>';
+    });
+    pop.innerHTML = html;
+    pop.querySelectorAll('[data-add]').forEach(function(b){
+      b.addEventListener('click', function(){ if(!b.disabled) addRule(b.dataset.add); });
+    });
+  }
+
+  var drag = null;
+  function startDrag(e, rid, rowEl){
+    if(e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    clearFocus();
+    var grip = e.currentTarget;
+    try{ grip.setPointerCapture(e.pointerId); }catch(err){}
+    var rows = Array.prototype.slice.call(ruleList.children).filter(function(el){ return el.classList.contains('rule'); });
+    var from = rows.indexOf(rowEl);
+    var line = document.createElement('div');
+    line.className = 'drop-line';
+    ruleList.appendChild(line);
+    drag = {rid:rid, from:from, to:from, rows:rows, line:line, rowEl:rowEl};
+    rowEl.classList.add('is-dragging');
+    updateDrop(e.clientY);
+    function move(ev){ if(drag) updateDrop(ev.clientY); }
+    function finish(ev){
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', finish);
+      grip.removeEventListener('pointercancel', cancel);
+      if(!drag) return;
+      var d = drag;
+      var to = d.to;
+      d.line.remove();
+      d.rowEl.classList.remove('is-dragging');
+      drag = null;
+      var insert = to > from ? to - 1 : to;
+      insert = Math.max(0, Math.min(rows.length - 1, insert));
+      if(insert !== from){
+        var arr = activeOrder();
+        var moved = arr.splice(from, 1)[0];
+        arr.splice(insert, 0, moved);
+        barFlash = '';
+        renderRules();
+        paint();
+        announce('「' + RULES[moved].name + '」已移到第 ' + (insert + 1) + ' 位。');
+      }
+    }
+    function cancel(){
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', finish);
+      grip.removeEventListener('pointercancel', cancel);
+      if(drag){ drag.line.remove(); drag.rowEl.classList.remove('is-dragging'); drag = null; }
+    }
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', finish);
+    grip.addEventListener('pointercancel', cancel);
+  }
+  function updateDrop(clientY){
+    if(!drag) return;
+    var rows = drag.rows;
+    var to = rows.length;
+    for(var i=0;i<rows.length;i++){
+      var r = rows[i].getBoundingClientRect();
+      if(clientY < r.top + r.height / 2){ to = i; break; }
+    }
+    drag.to = to;
+    var listRect = ruleList.getBoundingClientRect();
+    var y;
+    if(to < rows.length){ y = rows[to].getBoundingClientRect().top - listRect.top + ruleList.scrollTop; }
+    else { y = rows[rows.length - 1].getBoundingClientRect().bottom - listRect.top + ruleList.scrollTop; }
+    drag.line.style.top = (y - 1) + 'px';
+  }
+
+  function paint(){
+    clearFocus();
+    var g = computeGroups();
+    var L = layout(g.groups);
+    var before = state.view === 'before';
+    Object.keys(RULES).forEach(function(rid){
+      var z = zoneEls.get(rid);
+      var info = null;
+      if(!before){
+        for(var i=0;i<L.zones.length;i++){ if(L.zones[i].id === rid){ info = L.zones[i]; break; } }
+      }
+      if(info){
+        z.classList.remove('is-empty');
+        z.style.width = info.w + 'px';
+        z.style.height = info.h + 'px';
+        z.style.transform = 'translate3d(' + info.x + 'px,' + info.y + 'px,0)';
+      } else {
+        z.classList.add('is-empty');
+      }
+    });
+    var bpos = new Map();
+    BEFORE_ORDER.forEach(function(id, i){
+      bpos.set(id, {x: Math.floor(i / L.beforeRows) * CW, y: (i % L.beforeRows) * CH});
+    });
+    ITEMS.forEach(function(it){
+      var el = iconEls.get(it.id);
+      var p;
+      if(before){ p = bpos.get(it.id); el.dataset.rule = ''; }
+      else { p = L.pos.get(it.id); el.dataset.rule = p.rule; }
+      el.style.transform = 'translate3d(' + p.x + 'px,' + p.y + 'px,0)';
+    });
+    canvas.style.height = L.H + 'px';
+    canvas.classList.toggle('no-rail', L.rail === 0);
+    app.classList.toggle('view-before', before);
+    current = {L:L, groups:g.groups, ruleOf:g.ruleOf};
+    syncActions();
+  }
+
+  function syncActions(){
+    var isDone = state.applied && state.appliedSig === stateSig();
+    app.classList.toggle('is-applied', isDone);
+    ctaBtn.classList.toggle('is-done', isDone);
+    ctaBtn.disabled = isDone;
+    ctaBtn.innerHTML = isDone ? icon('check', 15, 2.3) + '<span>已整理</span>' : '<span>就按这样整理</span>';
+    undoBtn.disabled = !state.applied;
+    var note;
+    if(barFlash){ note = barFlash; }
+    else if(isDone){ note = '桌面已按现在的顺序摆好。'; }
+    else if(state.applied){ note = '顺序有改动，再整理一次才会生效。'; }
+    else if(state.view === 'before'){ note = '这是整理前随手摆放的样子。'; }
+    else { note = '整理前会自动存一份快照，随时能还原。'; }
+    barNote.textContent = note;
+  }
+
+  function apply(){
+    var d = new Date();
+    var p2 = function(n){ return String(n).length < 2 ? '0' + n : String(n); };
+    stampTime.textContent = (d.getMonth() + 1) + '.' + d.getDate() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+    state.applied = true;
+    state.appliedSig = stateSig();
+    state.view = 'after';
+    barFlash = '';
+    syncToggle();
+    paint();
+    announce('已整理 ' + ITEMS.length + ' 个图标，桌面按新顺序排好了。可以随时撤销。');
+  }
+
+  function undo(){
+    state.applied = false;
+    state.appliedSig = '';
+    state.view = 'before';
+    barFlash = '已还原到整理前的样子。';
+    syncToggle();
+    paint();
+    announce('已还原到整理前的样子。');
+  }
+
+  function setView(v){
+    if(state.view === v) return;
+    state.view = v;
+    barFlash = '';
+    syncToggle();
+    paint();
+  }
+
+  function setScene(sc){
+    if(state.scene === sc) return;
+    state.scene = sc;
+    state.expanded = null;
+    state.popOpen = false;
+    barFlash = '';
+    syncScenes();
+    renderRules();
+    paint();
+    announce('已切到「' + SCENE_NAME[sc] + '」场景。');
+  }
+
+  addBtn.addEventListener('click', function(e){
+    e.stopPropagation();
+    state.popOpen = !state.popOpen;
+    syncPop();
+  });
+  document.addEventListener('click', function(e){
+    if(state.popOpen && !(e.target instanceof Element ? e.target.closest('.add-wrap') : null)){
+      state.popOpen = false;
+      syncPop();
+    }
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape'){
+      if(state.popOpen){ state.popOpen = false; syncPop(); }
+      clearFocus();
+    }
+  });
+  document.querySelectorAll('.scene').forEach(function(b){
+    b.addEventListener('click', function(){ setScene(b.dataset.scene); });
+  });
+  tglBefore.addEventListener('click', function(){ setView('before'); });
+  tglAfter.addEventListener('click', function(){ setView('after'); });
+  zoneSwitch.addEventListener('click', function(){
+    state.showZones = !state.showZones;
+    syncStrip();
+  });
+  document.querySelectorAll('.spacing button').forEach(function(b){
+    b.addEventListener('click', function(){
+      if(state.gap === b.dataset.gap) return;
+      state.gap = b.dataset.gap;
+      barFlash = '';
+      syncStrip();
+      paint();
+    });
+  });
+  ctaBtn.addEventListener('click', function(){ if(!ctaBtn.disabled) apply(); });
+  undoBtn.addEventListener('click', function(){ if(!undoBtn.disabled) undo(); });
+
+  initStage();
+  syncToggle();
+  syncScenes();
+  syncStrip();
+  renderRules();
+  paint();
+  lastW = canvas.clientWidth;
+  if(window.ResizeObserver){
+    new ResizeObserver(function(){
+      var w = canvas.clientWidth;
+      if(Math.abs(w - lastW) > 0.5){
+        lastW = w;
+        paint();
+        lastW = canvas.clientWidth;
+      }
+    }).observe(canvas);
+  } else {
+    window.addEventListener('resize', function(){
+      var w = canvas.clientWidth;
+      if(Math.abs(w - lastW) > 0.5){ lastW = w; paint(); }
+    });
+  }
+})();
+</script>
+</body>
+</html>

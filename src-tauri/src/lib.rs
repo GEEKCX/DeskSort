@@ -1,0 +1,270 @@
+mod desktop;
+mod icons;
+mod win32;
+
+use desktop::{ApplyOut, MoveIn, SavedSnapshot, ScanOut, SnapItem, UndoOut};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{Manager, State};
+
+/// 桌面整理的状态与动作核心（不依赖 Tauri，可在命令行测试里直接驱动）。
+struct Core {
+    snapshot: Mutex<Option<SavedSnapshot>>,
+    snapshot_file: Option<PathBuf>,
+}
+
+fn default_snapshot_file() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("DESKSORT_STATE_DIR") {
+        return Some(PathBuf::from(dir).join("snapshot.json"));
+    }
+    std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("DeskSort").join("snapshot.json"))
+}
+
+fn snapshot_to_items(snap: &SavedSnapshot) -> Vec<SnapItem> {
+    snap.items
+        .iter()
+        .map(|it| SnapItem {
+            index: it.index,
+            name: it.name.clone(),
+            x: it.x,
+            y: it.y,
+        })
+        .collect()
+}
+
+impl Core {
+    fn with_file(snapshot_file: Option<PathBuf>) -> Core {
+        let snapshot = snapshot_file
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|text| serde_json::from_str::<SavedSnapshot>(&text).ok());
+        Core { snapshot: Mutex::new(snapshot), snapshot_file }
+    }
+
+    fn new() -> Core {
+        Core::with_file(default_snapshot_file())
+    }
+
+    fn scan(&self) -> Result<ScanOut, String> {
+        let mut out = desktop::scan()?;
+        if let Ok(guard) = self.snapshot.lock() {
+            if let Some(snap) = guard.as_ref() {
+                out.can_undo = true;
+                out.undo_snapshot = Some(snapshot_to_items(snap));
+            }
+        }
+        Ok(out)
+    }
+
+    fn apply(&self, moves: &[MoveIn]) -> Result<ApplyOut, String> {
+        if moves.is_empty() {
+            return Err("没有可整理的图标".into());
+        }
+        let (out, snap) = desktop::apply_moves(moves)?;
+        if let Some(path) = &self.snapshot_file {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if let Ok(text) = serde_json::to_string(&snap) {
+                let _ = std::fs::write(path, text);
+            }
+        }
+        if let Ok(mut guard) = self.snapshot.lock() {
+            *guard = Some(snap);
+        }
+        Ok(out)
+    }
+
+    fn undo(&self) -> Result<UndoOut, String> {
+        let snap = match self.snapshot.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => None,
+        }
+        .ok_or("没有可以撤销的整理")?;
+        let restored = desktop::restore(&snap)?;
+        if let Some(path) = &self.snapshot_file {
+            let _ = std::fs::remove_file(path);
+        }
+        if let Ok(mut guard) = self.snapshot.lock() {
+            *guard = None;
+        }
+        Ok(UndoOut { restored })
+    }
+}
+
+struct AppState {
+    core: Core,
+}
+
+#[tauri::command]
+fn scan_desktop(state: State<'_, AppState>) -> Result<ScanOut, String> {
+    state.core.scan()
+}
+
+#[tauri::command]
+fn apply_layout(state: State<'_, AppState>, moves: Vec<MoveIn>) -> Result<ApplyOut, String> {
+    state.core.apply(&moves)
+}
+
+#[tauri::command]
+fn undo_layout(state: State<'_, AppState>) -> Result<UndoOut, String> {
+    state.core.undo()
+}
+
+/// 命令行调试：把当前桌面扫描结果打印成 JSON（不启动窗口）。
+pub fn dump_scan_json() -> Result<String, String> {
+    let out = Core::new().scan()?;
+    serde_json::to_string_pretty(&out).map_err(|e| e.to_string())
+}
+
+/// 命令行自检：把前 8 个非系统图标整体右移 9 列，核对写入结果，再撤销并确认回到原状。
+pub fn self_test_roundtrip() -> Result<String, String> {
+    let before = desktop::scan()?;
+    if before.items.is_empty() {
+        return Err("桌面没有可整理的图标".into());
+    }
+    let grid = before.grid;
+    let mut moves = Vec::new();
+    for it in before.items.iter().filter(|it| it.kind != "sys").take(8) {
+        let cx = (it.x - grid.ox) / grid.cw;
+        let cy = (it.y - grid.oy) / grid.ch;
+        moves.push(desktop::MoveIn {
+            index: it.index,
+            name: it.name.clone(),
+            x: grid.ox + (cx + 9) * grid.cw,
+            y: grid.oy + cy * grid.ch,
+        });
+    }
+    let mut report = String::new();
+    report.push_str(&format!(
+        "[before] work={}x{} grid={}x{} origin=({},{}) auto={} items={}\n",
+        before.work.w, before.work.h, grid.cols, grid.rows, grid.ox, grid.oy, before.auto_arrange, before.items.len()
+    ));
+
+    let (out, snap) = desktop::apply_moves(&moves)?;
+    report.push_str(&format!(
+        "[apply] applied={} mismatched={} autoCleared={}\n",
+        out.applied, out.mismatched, out.auto_arrange_cleared
+    ));
+    for m in &out.moved {
+        let want = moves.iter().find(|x| x.index == m.index).unwrap();
+        report.push_str(&format!(
+            "  #{} {} 目标({},{}) 实际({},{})\n",
+            m.index, m.name, want.x, want.y, m.x, m.y
+        ));
+    }
+    let after = desktop::scan()?;
+    report.push_str(&format!(
+        "[after apply] grid={}x{} origin=({},{}) auto={}\n",
+        after.grid.cols, after.grid.rows, after.grid.ox, after.grid.oy, after.auto_arrange
+    ));
+
+    let restored = desktop::restore(&snap)?;
+    let back = desktop::scan()?;
+    let mut diffs = 0;
+    for old in &before.items {
+        if let Some(now) = back.items.iter().find(|x| x.index == old.index && x.name == old.name) {
+            if (now.x, now.y) != (old.x, old.y) {
+                diffs += 1;
+                report.push_str(&format!(
+                    "  diff #{} {} 原({},{}) 现({},{})\n",
+                    old.index, old.name, old.x, old.y, now.x, now.y
+                ));
+            }
+        }
+    }
+    report.push_str(&format!(
+        "[undo] restored={} auto={} grid={}x{} origin=({},{}) 与整理前位置不一致={}\n",
+        restored, back.auto_arrange, back.grid.cols, back.grid.rows, back.grid.ox, back.grid.oy, diffs
+    ));
+    Ok(report)
+}
+
+/// 命令行自检：模拟「应用命令 → 快照落盘 → 重启后读取 → 撤销」的完整流程。
+pub fn self_test_flow() -> Result<String, String> {
+    let dir = std::env::temp_dir().join(format!("desksort_flow_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let file = dir.join("snapshot.json");
+    let _ = std::fs::remove_file(&file);
+
+    let before = desktop::scan()?;
+    if before.items.is_empty() {
+        return Err("桌面没有可整理的图标".into());
+    }
+    let grid = before.grid;
+    let mut moves = Vec::new();
+    for it in before.items.iter().filter(|it| it.kind != "sys").take(6) {
+        let cx = (it.x - grid.ox) / grid.cw;
+        let cy = (it.y - grid.oy) / grid.ch;
+        moves.push(desktop::MoveIn {
+            index: it.index,
+            name: it.name.clone(),
+            x: grid.ox + (cx + 9) * grid.cw,
+            y: grid.oy + cy * grid.ch,
+        });
+    }
+    let mut report = String::new();
+
+    // 1) 首次启动：整理 + 快照落盘
+    let core = Core::with_file(Some(file.clone()));
+    let out = core.apply(&moves)?;
+    report.push_str(&format!(
+        "[1 apply] applied={} mismatched={} autoCleared={} snapshot_exists={}\n",
+        out.applied, out.mismatched, out.auto_arrange_cleared, file.exists()
+    ));
+    let scan_after_apply = core.scan()?;
+    report.push_str(&format!(
+        "[1 scan] auto={} canUndo={} undoSnapshot={}\n",
+        scan_after_apply.auto_arrange,
+        scan_after_apply.can_undo,
+        scan_after_apply.undo_snapshot.as_ref().map(|v| v.len()).unwrap_or(0)
+    ));
+
+    // 2) 模拟重启：新建 Core 从磁盘读回快照
+    let core2 = Core::with_file(Some(file.clone()));
+    let scan_restarted = core2.scan()?;
+    report.push_str(&format!(
+        "[2 restart] canUndo={} undoSnapshot={} auto={}\n",
+        scan_restarted.can_undo,
+        scan_restarted.undo_snapshot.as_ref().map(|v| v.len()).unwrap_or(0),
+        scan_restarted.auto_arrange
+    ));
+
+    // 3) 撤销：恢复位置、恢复自动排列、清掉快照
+    let undo = core2.undo()?;
+    let after = core2.scan()?;
+    let mut diffs = 0;
+    for old in &before.items {
+        if let Some(now) = after.items.iter().find(|x| x.index == old.index && x.name == old.name) {
+            if (now.x, now.y) != (old.x, old.y) {
+                diffs += 1;
+            }
+        }
+    }
+    report.push_str(&format!(
+        "[3 undo] restored={} auto={} canUndo={} snapshot_exists={} 与整理前位置不一致={}\n",
+        undo.restored, after.auto_arrange, after.can_undo, file.exists(), diffs
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(report)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState { core: Core::new() })
+        .invoke_handler(tauri::generate_handler![scan_desktop, apply_layout, undo_layout])
+        .setup(|app| {
+            #[cfg(target_os = "windows")]
+            {
+                if let Some(win) = app.get_webview_window("main") {
+                    if let Ok(hwnd) = win.hwnd() {
+                        win32::dress_window(hwnd.0 as *mut std::ffi::c_void);
+                    }
+                }
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

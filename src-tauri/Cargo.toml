@@ -1,0 +1,37 @@
+[package]
+name = "desksort"
+version = "0.1.0"
+description = "桌序 DeskSort — Windows 桌面图标排序管理器"
+authors = ["tony·黄"]
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+
+[lib]
+name = "desksort_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "desksort"
+path = "src/main.rs"
+
+[features]
+# 供 `tauri build` / 正式发布使用；开发调试（cargo build）下不加也可运行
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+png = "0.17"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

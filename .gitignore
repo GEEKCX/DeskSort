@@ -1,0 +1,18 @@
+# 构建产物
+/src-tauri/target/
+/src-tauri/gen/schemas/
+/dist/
+
+# 依赖
+node_modules/
+
+# 工具与本地产物
+/.probe/
+/.workbuddy/
+/tools/out/
+/tools/scan-samples/
+
+# 系统
+.DS_Store
+Thumbs.db
+*.log

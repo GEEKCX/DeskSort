@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌序</title>
+<style>
+:root{
+  --paper:#EFF1E7;
+  --sheet:#FAFBF5;
+  --ink:#15231B;
+  --ink-2:#5A6A5F;
+  --grid:#C8D3BC;
+  --ver:#BF3A1B;
+  --ver-deep:#A53014;
+  --line:color-mix(in srgb, var(--ink) 13%, transparent);
+  --line-soft:color-mix(in srgb, var(--ink) 8%, transparent);
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STZhongsong","SimSun",serif;
+  --sans:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ease:cubic-bezier(.2,.75,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  font-family:var(--sans);font-size:13px;line-height:1.5;color:var(--ink);
+  background:var(--paper);
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:var(--sans);color:inherit}
+button:focus-visible{outline:2px solid var(--ver);outline-offset:2px}
+button:focus:not(:focus-visible){outline:none}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* 实装：窗口本身就是应用，不再叠加原型页的点阵背景、展示舞台与卡片投影 */
+.stage{width:100%;height:100%;display:flex;flex-direction:column}
+.app{
+  width:100%;height:100%;background:var(--paper);
+  overflow:hidden;display:flex;flex-direction:column;
+  user-select:none;
+}
+
+.titlebar{display:flex;align-items:center;gap:10px;height:52px;padding:0 10px 0 20px;border-bottom:1px solid var(--line);flex:none}
+.brand{display:flex;align-items:center;gap:9px;margin-right:18px}
+.logo{display:block;color:var(--ink)}
+.brand-name{font-family:var(--serif);font-weight:600;font-size:18px;letter-spacing:.14em;line-height:1;padding-top:1px}
+.scene-wrap{display:flex;align-items:center;gap:8px}
+.scene-cap{font-size:12px;color:var(--ink-2)}
+.scenes{display:flex;gap:2px;background:color-mix(in srgb, var(--ink) 5%, transparent);border-radius:999px;padding:3px}
+.scene{border:0;background:transparent;font-weight:500;font-size:12.5px;line-height:1.4;color:var(--ink-2);padding:5px 14px;border-radius:999px;cursor:pointer;transition:background .18s,color .18s}
+.scene:hover{color:var(--ink)}
+.scene[aria-pressed="true"]{background:var(--ink);color:#F6F7F0}
+.win-ctrl{margin-left:auto;display:flex;gap:2px}
+.win-ctrl span{width:34px;height:30px;display:grid;place-items:center;border-radius:8px;color:var(--ink-2);opacity:.75}
+.win-ctrl span:hover{background:color-mix(in srgb, var(--ink) 7%, transparent)}
+
+.body{display:grid;grid-template-columns:364px minmax(0,1fr);flex:1;min-height:0}
+
+.rules-panel{padding:26px 18px 20px 24px;border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto}
+.rules-panel>*{max-width:700px}
+.rules-title{font-family:var(--serif);font-weight:600;font-size:22px;line-height:1.45;letter-spacing:.01em;margin:0 0 5px}
+.rules-sub{margin:0 0 14px;font-size:12px;line-height:1.7;color:var(--ink-2)}
+.rule-list{position:relative;display:flex;flex-direction:column;margin:0 -8px;padding:0 8px}
+.rule{position:relative;border-bottom:1px solid var(--line-soft)}
+.rule:last-child{border-bottom:0}
+.rule-row{display:flex;align-items:center;gap:1px;border-radius:12px;transition:background .16s}
+.rule:hover .rule-row{background:var(--sheet)}
+.rule.is-open .rule-row,.rule.is-peer .rule-row{background:var(--sheet);box-shadow:0 0 0 1px var(--line)}
+.rule.is-dragging{opacity:.38}
+.rule.is-dragging .rule-row{background:transparent;box-shadow:none}
+.grip{flex:none;width:22px;height:36px;display:grid;place-items:center;cursor:grab;color:color-mix(in srgb, var(--ink) 32%, transparent);margin-left:2px;touch-action:none}
+.grip:hover{color:var(--ink-2)}
+.grip:active{cursor:grabbing}
+.rule-toggle{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:9px 4px 9px 0;text-align:left;cursor:pointer;color:var(--ink);border-radius:10px}
+.rule-toggle:focus-visible{outline-offset:-1px}
+.rule-glyph{flex:none;width:32px;height:32px;border-radius:9px;border:1px solid color-mix(in srgb, var(--ink) 13%, transparent);background:var(--sheet);display:grid;place-items:center;color:var(--ink);transition:border-color .2s,color .2s,background .2s}
+.rule-glyph svg{width:18px;height:18px;display:block}
+.rule.is-open .rule-glyph,.rule.is-peer .rule-glyph,.rule:hover .rule-glyph{border-color:var(--ver);color:var(--ver);background:var(--paper)}
+.rule-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.rule-name{font-size:13.5px;font-weight:500;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-cap{font-size:12px;line-height:1.4;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rule-count{flex:none;font-size:12px;color:var(--ink-2);font-variant-numeric:tabular-nums;min-width:15px;text-align:right;margin-right:2px}
+.rule-btns{flex:none;display:flex;gap:1px;padding-right:4px}
+.mini{width:24px;height:28px;border:0;background:transparent;border-radius:7px;color:var(--ink-2);display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s,color .15s,opacity .15s}
+.mini svg{width:13px;height:13px;display:block}
+.mini:hover:not(:disabled){background:color-mix(in srgb, var(--ink) 8%, transparent);color:var(--ink)}
+.mini:disabled{opacity:.24;cursor:default}
+.rule-extra{display:none;padding:1px 8px 7px 36px}
+.rule.is-open .rule-extra{display:block}
+.extra-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ink-2)}
+.extra-line+.extra-line{margin-top:8px}
+.extra-items{line-height:1.65}
+.sub-line{gap:7px}
+.sub-sw{transform:scale(.92);transform-origin:left center}
+.sub-tip{font-size:11.5px;color:var(--ink-2);min-width:0;line-height:1.4}
+.sub-list{margin:5px 0 2px;border:1px solid var(--line);border-radius:9px;background:var(--sheet);overflow:hidden;transition:opacity .2s}
+.sub-list.is-off{opacity:.4;pointer-events:none}
+.sub-row{display:flex;align-items:center;gap:8px;min-height:27px;padding:2px 4px 2px 10px;font-size:12px;line-height:1.4;color:var(--ink);transition:background .15s}
+.sub-row+.sub-row{border-top:1px solid var(--line-soft)}
+.sub-row:hover{background:var(--paper)}
+.sub-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub-count{flex:none;font-size:11.5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.sub-btns{flex:none;display:flex}
+.sub-btns .mini{width:22px;height:24px}
+.sub-list+.extra-line{margin-top:8px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--sheet)}
+.seg button{border:0;background:transparent;font-size:12px;line-height:1.3;padding:4px 10px;color:var(--ink-2);cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#F6F7F0}
+.link-danger{border:0;background:transparent;padding:0;margin-left:auto;font-size:12px;color:var(--ink-2);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb, var(--ink) 30%, transparent)}
+.link-danger:hover{color:var(--ver)}
+
+.add-wrap{position:relative;margin-top:10px}
+.add-btn{width:100%;display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px dashed color-mix(in srgb, var(--ink) 26%, transparent);border-radius:11px;background:transparent;color:var(--ink-2);font-size:12.5px;line-height:1.4;cursor:pointer;transition:border-color .18s,color .18s,background .18s}
+.add-btn:hover{border-color:var(--ink);color:var(--ink);background:color-mix(in srgb, var(--sheet) 60%, transparent)}
+.add-btn svg{width:14px;height:14px}
+.pop{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:var(--sheet);border:1px solid var(--line);border-radius:13px;padding:6px;box-shadow:0 20px 44px -24px rgba(21,35,27,.5);z-index:30}
+.pop[hidden]{display:none}
+.pop-cap{font-size:12px;color:var(--ink-2);padding:6px 10px 4px}
+.pop-opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:transparent;border-radius:9px;padding:8px 10px;cursor:pointer}
+.pop-opt:hover:not(:disabled){background:var(--paper)}
+.pop-opt:disabled{opacity:.55;cursor:default}
+.pop-opt .g{flex:none;width:28px;height:28px;border-radius:8px;border:1px solid var(--line);background:var(--sheet);display:grid;place-items:center}
+.pop-opt .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.pop-opt .t1{font-size:12.5px;font-weight:500}
+.pop-opt .t2{font-size:12px;color:var(--ink-2)}
+.pop-opt .tag{font-size:12px;color:var(--ver);flex:none}
+.pop-opt:disabled .tag{color:var(--ink-2)}
+.rules-foot{margin:10px 0 0;font-size:12px;line-height:1.65;color:var(--ink-2)}
+.drop-line{position:absolute;left:8px;right:8px;height:2px;background:var(--ver);border-radius:2px;pointer-events:none;z-index:6}
+
+.preview-panel{padding:22px 24px 16px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto}
+.pv-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.pv-title{font-family:var(--serif);font-weight:600;font-size:18px;letter-spacing:.03em;margin:0;line-height:1.4}
+.toggle{position:relative;display:grid;grid-template-columns:1fr 1fr;background:var(--sheet);border:1px solid var(--line);border-radius:999px;padding:3px;width:148px;flex:none}
+.toggle .thumb{position:absolute;top:3px;left:3px;width:calc(50% - 3px);height:calc(100% - 6px);background:var(--ink);border-radius:999px;transform:translateX(100%);transition:transform .3s var(--ease)}
+.toggle.before .thumb{transform:translateX(0)}
+.toggle button{position:relative;z-index:1;border:0;background:transparent;padding:5px 0;font-weight:500;font-size:12px;line-height:1.3;color:var(--ink-2);cursor:pointer;border-radius:999px;transition:color .2s}
+.toggle button[aria-pressed="true"]{color:#F6F7F0}
+
+.surface{position:relative;border-radius:16px;border:1px solid color-mix(in srgb, var(--ink) 13%, transparent);padding:16px;overflow:hidden;
+  background-color:#E8EDDF;
+  background-image:radial-gradient(color-mix(in srgb, var(--ink) 12%, transparent) 1px, transparent 1.3px);
+  background-size:16px 16px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5);
+}
+.canvas{position:relative;width:100%;height:360px}
+/* 整块桌面：所有图标共用这一块面板，内部用交替浅色带 + 细线体现规则的先后 */
+.desk-block{position:absolute;left:0;top:0;z-index:1;border-radius:12px;border:1px solid color-mix(in srgb, var(--ink) 16%, transparent);background:color-mix(in srgb, var(--sheet) 68%, transparent);
+  transition:transform .5s var(--ease), width .5s var(--ease), height .5s var(--ease), opacity .25s ease, border-color .2s ease, background-color .2s ease}
+.desk-bands{position:absolute;inset:0;overflow:hidden;border-radius:11px}
+.desk-chips{position:absolute;inset:0}
+.band{position:absolute;transition:opacity .2s ease, background-color .2s ease}
+.band.alt{background:color-mix(in srgb, var(--grid) 32%, transparent)}
+.band.sep{border-top:1px solid color-mix(in srgb, var(--ink) 13%, transparent)}
+.band.is-hi{background:color-mix(in srgb, var(--ver) 9%, var(--sheet))}
+.zone-chip{position:absolute;z-index:3;display:inline-flex;align-items:center;gap:3px;height:var(--chip-h,12px);padding:0 4px 0 3px;border-radius:4px;
+  background:color-mix(in srgb, var(--sheet) 94%, transparent);border:1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  font-size:var(--zfs,9px);font-weight:500;line-height:1;color:var(--ink-2);white-space:nowrap;max-width:100%;
+  transition:opacity .2s ease, border-color .2s ease, color .2s ease, background-color .2s ease}
+.zone-chip i{flex:none;width:var(--zdot,4px);height:var(--zdot,4px);border-radius:1.5px;background:color-mix(in srgb, var(--ink) 42%, transparent);transition:background .2s}
+.zone-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.zone-chip.is-hi{border-color:var(--ver);color:var(--ink);background:var(--sheet)}
+.zone-chip.is-hi i{background:var(--ver)}
+.view-before .desk-block{opacity:0;pointer-events:none}
+.no-zones .desk-block{border-color:transparent;background:transparent}
+.no-zones .band,.no-zones .zone-chip{opacity:0;pointer-events:none}
+.focusing .band:not(.is-hi){opacity:.28}
+.focusing .zone-chip:not(.is-hi){opacity:.3}
+
+.icon{position:absolute;left:0;top:0;width:59px;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:2;transition:transform .52s var(--ease), opacity .22s ease;will-change:transform}
+.tile{width:42px;height:42px;border-radius:10px;background:var(--sheet);border:1px solid color-mix(in srgb, var(--ink) 14%, transparent);display:grid;place-items:center;color:var(--ink);transition:border-color .2s,color .2s}
+.icon:hover .tile{border-color:var(--ink)}
+.tile svg{width:22px;height:22px;display:block}
+.icon-label{font-size:11.5px;line-height:1.25;color:var(--ink);max-width:59px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.focusing .icon:not(.is-hi){opacity:.28}
+
+.pinned{position:absolute;right:10px;top:6px;width:64px;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:3;transition:opacity .22s}
+.pinned .tile{position:relative;background:transparent;border:1px dashed color-mix(in srgb, var(--ink) 36%, transparent)}
+.pinned .tile svg{width:20px;height:20px}
+.pin-badge{position:absolute;top:-7px;right:-7px;width:19px;height:19px;border-radius:50%;background:var(--ver);color:#FFF6F0;display:grid;place-items:center;border:2px solid var(--paper)}
+.pin-badge svg{width:9px !important;height:9px !important}
+.pinned .icon-label{color:var(--ink-2)}
+.pin-note{font-size:11px;line-height:1.1;color:var(--ink-2);margin-top:-1px}
+.canvas.no-rail .pinned,.canvas.no-rail .stamp{display:none}
+
+.stamp{position:absolute;top:102px;right:1px;z-index:4;display:flex;flex-direction:column;align-items:center;gap:2px;
+  color:var(--ver);border:2px solid var(--ver);outline:1px solid var(--ver);outline-offset:2px;border-radius:9px;
+  padding:6px 9px 5px;font-family:var(--serif);font-weight:600;font-size:15px;line-height:1.2;letter-spacing:.1em;
+  transform:rotate(-6deg);opacity:0;pointer-events:none;transition:opacity .2s ease;
+  background:color-mix(in srgb, var(--paper) 30%, transparent)}
+.stamp small{font-family:var(--sans);font-weight:400;font-size:11px;letter-spacing:.02em;line-height:1.2;opacity:.85}
+.is-applied .stamp{opacity:.94;animation:stampIn .5s cubic-bezier(.2,1.3,.3,1) both}
+.view-before .stamp{display:none}
+@keyframes stampIn{
+  0%{opacity:0;transform:rotate(-14deg) scale(1.4)}
+  62%{opacity:.96;transform:rotate(-5deg) scale(.96)}
+  100%{opacity:.94;transform:rotate(-6deg) scale(1)}
+}
+
+.strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:0 2px;font-size:12px;color:var(--ink-2)}
+.strip-left{display:inline-flex;align-items:center;gap:5px}
+.strip-left svg{width:12px;height:12px;flex:none}
+.strip-right{display:inline-flex;align-items:center;gap:14px}
+.ctl{display:inline-flex;align-items:center;gap:6px}
+.switch{position:relative;width:28px;height:16px;border:1px solid var(--line);background:var(--sheet);border-radius:999px;padding:0;cursor:pointer;transition:background .2s,border-color .2s;flex:none}
+.switch i{position:absolute;top:1.5px;left:2px;width:11px;height:11px;border-radius:50%;background:var(--ink-2);transition:transform .22s var(--ease),background .2s}
+.switch[aria-checked="true"]{background:var(--ink);border-color:var(--ink)}
+.switch[aria-checked="true"] i{transform:translateX(11px);background:#F6F7F0}
+.spacing{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--sheet)}
+.spacing button{border:0;background:transparent;padding:2px 8px;font-size:12px;line-height:1.5;color:var(--ink-2);cursor:pointer}
+.spacing button+button{border-left:1px solid var(--line)}
+.spacing button[aria-pressed="true"]{background:var(--ink);color:#F6F7F0}
+
+.actionbar{display:flex;align-items:center;gap:14px;margin-top:auto;padding-top:14px;border-top:1px solid var(--line)}
+.actionbar{margin-top:14px}
+.undo{flex:none;display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:7px 9px 7px 8px;border-radius:9px;font-size:12.5px;line-height:1.4;color:var(--ink);cursor:pointer;transition:background .16s,opacity .2s}
+.undo:hover:not(:disabled){background:color-mix(in srgb, var(--ink) 7%, transparent)}
+.undo:disabled{opacity:.32;cursor:default}
+.undo svg{width:14px;height:14px}
+.bar-note{flex:1;min-width:0;margin:0;font-size:12px;line-height:1.55;color:var(--ink-2)}
+.cta{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;background:var(--ver);color:#FFF8F3;font-weight:500;font-size:14px;line-height:1.4;padding:11px 20px;cursor:pointer;letter-spacing:.02em;box-shadow:0 10px 22px -12px rgba(191,58,27,.7);transition:background .18s,transform .08s,box-shadow .18s}
+.cta:hover:not(:disabled){background:var(--ver-deep)}
+.cta:active:not(:disabled){transform:translateY(1px)}
+.cta svg{width:15px;height:15px;display:block}
+.cta.is-done{background:var(--ink);color:#F6F7F0;box-shadow:none;cursor:default}
+
+@media (max-width:1120px){
+  .body{grid-template-columns:1fr}
+  .rules-panel{border-right:0;border-bottom:1px solid var(--line);padding:22px 24px 18px}
+  .preview-panel{padding:20px 24px 16px}
+}
+@media (max-width:680px){
+  body{padding:10px}
+  .titlebar{height:auto;min-height:50px;flex-wrap:wrap;padding:9px 10px 8px 14px;row-gap:8px}
+  .brand{margin-right:8px}
+  .scene-cap{display:none}
+  .win-ctrl{display:none}
+  .rules-panel,.preview-panel{padding:16px 14px}
+  .rules-title{font-size:19px}
+  .surface{overflow-x:auto;overflow-y:hidden}
+  .canvas{min-width:600px}
+  .pv-head{flex-wrap:wrap;gap:8px}
+  .strip-right{gap:10px}
+  .actionbar{flex-wrap:wrap;gap:10px}
+  .bar-note{order:3;flex-basis:100%}
+  .cta{flex:1}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+}
+
+/* ── 桌序实装：真图标 / 真实像素预览 / 窗口控制 ──
+   分区框、分区标签、图标瓦片的视觉一律沿用上面的设计稿样式；
+   只有尺寸由 app.js 按「真实桌面网格 × 缩放比例」写进 CSS 变量。 */
+.win-ctrl button{width:34px;height:30px;display:grid;place-items:center;border:0;background:transparent;border-radius:8px;color:var(--ink-2);opacity:.75;cursor:pointer;padding:0}
+.win-ctrl button:hover{background:color-mix(in srgb, var(--ink) 7%, transparent)}
+.win-ctrl button.close:hover{background:var(--ver);color:#FFF8F3;opacity:1}
+.icon{width:var(--cw,59px);gap:1.5px}
+.tile{width:var(--tile,42px);height:var(--tile,42px);border-radius:var(--tile-r,10px)}
+.tile img{width:72%;height:72%;display:block;object-fit:contain;pointer-events:none;-webkit-user-drag:none}
+.tile svg{width:60%;height:60%;display:block}
+.icon-label{font-size:var(--ifs,11.5px);line-height:1.2;max-width:100%;width:100%}
+.strip-left .refresh{border:0;background:transparent;color:var(--ink-2);font-size:12px;cursor:pointer;padding:2px 6px;border-radius:6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb, var(--ink) 25%, transparent)}
+.strip-left .refresh:hover{color:var(--ink);background:color-mix(in srgb, var(--ink) 6%, transparent)}
+.strip-left .refresh:disabled{opacity:.45;cursor:default}
+.empty-tip{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-size:12.5px;line-height:1.8;color:var(--ink-2);padding:24px;z-index:0}
+.is-busy .cta{opacity:.75;cursor:progress}
+
+/* ── 关于 ── */
+.about-btn{margin-left:auto;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px 0 9px;border:1px solid transparent;border-radius:999px;background:transparent;font-size:12.5px;line-height:1;color:var(--ink-2);cursor:pointer;transition:background .16s,color .16s,border-color .16s}
+.about-btn svg{width:14px;height:14px;flex:none}
+.about-btn:hover{background:var(--sheet);color:var(--ink);border-color:var(--line)}
+.titlebar .win-ctrl{margin-left:6px}
+.about-mask{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:28px;background:color-mix(in srgb, var(--ink) 34%, transparent)}
+.about-mask[hidden]{display:none}
+.about-card{width:min(600px,100%);max-height:100%;display:flex;flex-direction:column;background:var(--paper);border:1px solid color-mix(in srgb, var(--ink) 22%, transparent);border-radius:14px;box-shadow:0 30px 70px -30px rgba(21,35,27,.55), 0 8px 24px -12px rgba(21,35,27,.22);overflow:hidden;animation:aboutIn .22s var(--ease)}
+@keyframes aboutIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+.about-head{display:flex;align-items:center;gap:12px;padding:20px 22px 16px 26px;border-bottom:1px solid var(--line);background:var(--sheet);flex:none}
+.about-head .logo{flex:none;color:var(--ink)}
+.about-id{min-width:0}
+.about-id h2{margin:0;display:flex;align-items:baseline;gap:9px;font-family:var(--serif);font-size:21px;font-weight:600;line-height:1.2;letter-spacing:.1em}
+.about-id h2 span{font-family:var(--sans);font-size:11px;font-weight:500;letter-spacing:.16em;color:var(--ink-2);text-transform:uppercase}
+.about-tag{margin:4px 0 0;font-size:12px;line-height:1.4;color:var(--ink-2);letter-spacing:.02em}
+.about-close{margin-left:auto;flex:none;width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:8px;color:var(--ink-2);cursor:pointer;padding:0}
+.about-close:hover{background:color-mix(in srgb, var(--ink) 8%, transparent);color:var(--ink)}
+.about-body{padding:20px 26px 24px;overflow-y:auto;min-height:0}
+.about-meta{margin:0 0 20px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.about-meta>div{background:var(--sheet);padding:10px 14px}
+.about-meta dt{font-size:11px;line-height:1.4;color:var(--ink-2);letter-spacing:.06em}
+.about-meta dd{margin:3px 0 0;font-size:13.5px;font-weight:500;line-height:1.4;color:var(--ink)}
+.about-h{display:flex;align-items:center;gap:7px;margin:0 0 8px;font-family:var(--serif);font-size:15px;font-weight:600;line-height:1.4;letter-spacing:.04em;color:var(--ink)}
+.about-h::before{content:"";width:5px;height:5px;border-radius:2px;background:var(--ver);flex:none}
+.about-p{margin:0 0 18px;font-size:12.5px;line-height:1.9;color:var(--ink);text-align:justify}
+.about-steps{list-style:none;margin:0;padding:0;counter-reset:step;display:flex;flex-direction:column;gap:9px}
+.about-steps li{counter-increment:step;position:relative;padding-left:28px;font-size:12.5px;line-height:1.8;color:var(--ink)}
+.about-steps li::before{content:counter(step);position:absolute;left:0;top:3px;width:18px;height:18px;display:grid;place-items:center;border-radius:5px;background:color-mix(in srgb, var(--ink) 7%, transparent);color:var(--ink);font-family:var(--serif);font-size:11px;font-weight:600;line-height:1}
+.about-steps b{font-weight:600}
+.about-note{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line-soft);font-size:11.5px;line-height:1.8;color:var(--ink-2)}
+.about-foot{margin:12px 0 0;display:flex;justify-content:space-between;gap:12px;font-size:11px;letter-spacing:.03em;color:var(--ink-2)}
+@media (max-width:640px){
+  .about-meta{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <main class="app" id="app" aria-label="桌序，Windows 桌面整理器">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <svg class="logo" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" data-tauri-drag-region>
+          <rect x="3" y="4" width="16" height="2.6" rx="1.3" fill="currentColor"/>
+          <rect x="3" y="10.4" width="11.5" height="2.6" rx="1.3" fill="currentColor"/>
+          <rect x="3" y="16.8" width="6.5" height="2.6" rx="1.3" fill="currentColor"/>
+          <circle cx="19" cy="18.1" r="2.8" fill="#BF3A1B"/>
+        </svg>
+        <span class="brand-name" data-tauri-drag-region>桌序</span>
+      </div>
+      <div class="scene-wrap">
+        <span class="scene-cap" id="sceneCap">场景</span>
+        <div class="scenes" role="group" aria-labelledby="sceneCap">
+          <button class="scene" type="button" data-scene="default" aria-pressed="true">默认</button>
+          <button class="scene" type="button" data-scene="work" aria-pressed="false">工作</button>
+          <button class="scene" type="button" data-scene="material" aria-pressed="false">素材</button>
+        </div>
+      </div>
+      <button class="about-btn" id="aboutBtn" type="button" aria-haspopup="dialog" aria-controls="aboutMask" aria-expanded="false" title="关于桌序">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2"/><circle cx="12" cy="8" r=".95" fill="currentColor" stroke="none"/></svg>
+        <span>关于</span>
+      </button>
+      <div class="win-ctrl">
+        <button type="button" id="minBtn" aria-label="最小化" title="最小化"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+        <button type="button" id="maxBtn" aria-label="最大化" title="最大化"><svg width="11" height="11" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></button>
+        <button type="button" id="closeBtn" class="close" aria-label="关闭" title="关闭"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg></button>
+      </div>
+    </header>
+
+    <div class="body">
+      <section class="rules-panel" aria-labelledby="rulesTitle">
+        <h1 class="rules-title" id="rulesTitle">先放什么，你说了算。</h1>
+        <p class="rules-sub">从上往下依次匹配。拖动左边的手柄改顺序，点开一条能改它的组内排法。</p>
+        <div class="rule-list" id="ruleList"></div>
+        <div class="add-wrap">
+          <button class="add-btn" id="addBtn" type="button" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>再加一条规则</span>
+          </button>
+          <div class="pop" id="pop" hidden></div>
+        </div>
+        <p class="rules-foot">带图钉的图标固定在原位，不参与整理；没命中任何规则的，自动落进「其他」。</p>
+      </section>
+
+      <section class="preview-panel" aria-labelledby="pvTitle">
+        <div class="pv-head">
+          <h2 class="pv-title" id="pvTitle">桌面预览</h2>
+          <div class="toggle" id="viewToggle" role="group" aria-label="预览视图">
+            <span class="thumb" aria-hidden="true"></span>
+            <button type="button" id="tglBefore" aria-pressed="false">整理前</button>
+            <button type="button" id="tglAfter" aria-pressed="true">整理后</button>
+          </div>
+        </div>
+        <div class="surface" id="surface">
+          <div class="canvas" id="canvas">
+            <div class="stamp" id="stamp" aria-hidden="true"><span>已整理</span><small id="stampTime"></small></div>
+          </div>
+        </div>
+        <div class="strip">
+          <div class="strip-left" id="statsLeft"></div>
+          <div class="strip-right">
+            <span class="ctl"><span id="zoneLbl">分组框</span><button class="switch" id="zoneSwitch" type="button" role="switch" aria-checked="true" aria-labelledby="zoneLbl"><i></i></button></span>
+            <span class="ctl"><span id="gapLbl">组间距</span><span class="spacing" role="group" aria-labelledby="gapLbl">
+              <button type="button" data-gap="near" aria-pressed="true">紧凑</button>
+              <button type="button" data-gap="loose" aria-pressed="false">留白</button>
+            </span></span>
+          </div>
+        </div>
+        <div class="actionbar">
+          <button class="undo" id="undoBtn" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.5h9.2a5 5 0 0 1 0 10H8M4.5 9.5l3.6-3.6M4.5 9.5l3.6 3.6"/></svg>
+            <span>撤销整理</span>
+          </button>
+          <p class="bar-note" id="barNote"></p>
+          <button class="cta" id="ctaBtn" type="button"><span>就按这样整理</span></button>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="about-mask" id="aboutMask" hidden>
+  <section class="about-card" id="aboutCard" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <header class="about-head">
+      <svg class="logo" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+        <rect x="3" y="4" width="16" height="2.6" rx="1.3" fill="currentColor"/>
+        <rect x="3" y="10.4" width="11.5" height="2.6" rx="1.3" fill="currentColor"/>
+        <rect x="3" y="16.8" width="6.5" height="2.6" rx="1.3" fill="currentColor"/>
+        <circle cx="19" cy="18.1" r="2.8" fill="#BF3A1B"/>
+      </svg>
+      <div class="about-id">
+        <h2 id="aboutTitle">桌序 <span>DeskSort</span></h2>
+        <p class="about-tag">Windows 桌面整理器 · 按你的规矩，把桌面排整齐</p>
+      </div>
+      <button class="about-close" id="aboutClose" type="button" aria-label="关闭" title="关闭">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="about-body">
+      <dl class="about-meta">
+        <div><dt>软件名称</dt><dd>桌序（DeskSort）</dd></div>
+        <div><dt>制作者</dt><dd>tony·黄</dd></div>
+        <div><dt>软件版本</dt><dd>v0.1.0</dd></div>
+      </dl>
+
+      <h3 class="about-h">软件简介</h3>
+      <p class="about-p">「桌序」是一款只在本机运行的 Windows 桌面整理器。它不挪走你的文件，只是按你定下的规矩，把散落的图标重新排整齐：先按类型分好先后，同一类里再按格式分段、按名称或修改时间排好。整块图标连成一片，从上往下填满一列再换下一列，像一张刚誊清的稿纸。整理前会自动记下每个图标的原位，随时可以一键还原。</p>
+
+      <h3 class="about-h">软件使用说明</h3>
+      <ol class="about-steps">
+        <li>左侧是<b>规则清单</b>，从上往下依次匹配。拖动每条左侧的手柄可以改先后；点开一条规则，可以改组内排法（按名称 / 按修改时间），以及同一组里不同格式的细分顺序。</li>
+        <li>顶部<b>「默认 / 工作 / 素材」</b>是三套场景，各自记住自己的规则顺序，点一下就能切换，预览立刻跟着变。</li>
+        <li><b>右侧预览</b>按真实桌面像素等比缩小绘制。系统图标、文件夹、文档等按规则首尾相接，先竖后横，填满一列再换下一列，中间不留空。</li>
+        <li>确认预览无误，点右下角<b>「就按这样整理」</b>。整理前会自动保存当前所有图标的位置，并暂时关闭桌面的「自动排列」，图标随即按预览落位。</li>
+        <li>想反悔就点左下角<b>「撤销整理」</b>，图标回到整理前的位置并恢复自动排列；即使关掉软件再打开，只要还没撤销过，仍可一键还原。</li>
+        <li>「整理前 / 整理后」用来对照变化；右下角<b>「分组框」</b>开关控制是否显示分组色带与标签，<b>「紧凑 / 留白」</b>控制每条规则之间是否空出一格。</li>
+        <li>鼠标停在左侧规则、预览中的色带或标签上，会单独高亮这条规则对应的图标，其余淡出，便于确认走向。</li>
+      </ol>
+
+      <p class="about-note">带图钉固定的图标不参与整理；没命中任何规则的图标自动落进「其他」。整理仅作用于主显示器上的图标。</p>
+      <p class="about-foot"><span>本机运行 · 数据不上传</span><span>Rust + Tauri 2</span></p>
+    </div>
+  </section>
+</div>
+
+<div id="live" class="sr-only" aria-live="polite"></div>
+
+<script src="mock.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
