@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const LVM_GETEXTENDEDSTYLE: u32 = 0x1037;
+const LVM_SETEXTENDEDSTYLE: u32 = 0x1036;
 const LVS_EX_SNAPTOGRID: u32 = 0x00080000;
 const MEM_SIZE: usize = 4096;
 const TEXT_CAP: usize = 512;
@@ -254,6 +255,12 @@ impl Desktop {
 
     unsafe fn ext_style(&self) -> u32 {
         self.send(LVM_GETEXTENDEDSTYLE, 0, 0) as u32
+    }
+
+    /// 设置扩展样式：wParam=0 时 lParam 即为完整的新扩展样式值。
+    /// 用于整理期间临时关掉“对齐到网格”，避免写入时被 Windows 吸附挤压。
+    unsafe fn set_ext_style(&self, style: u32) {
+        self.send(LVM_SETEXTENDEDSTYLE, 0, style as isize);
     }
 }
 
@@ -676,12 +683,27 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
         let (s_ox, s_oy) = infer_origin(cw, ch, &snap_rel);
         snapshot.grid = Some(as_saved_grid(&grid_from(&work, cw, ch, s_ox, s_oy)));
 
+        // 临时关掉“对齐到网格”：开着时若目标格仍被别的图标占着，Windows 会把写入的图标
+        // 挤到相邻空格，造成“没摆到预期位置”和桌面上的空洞。关掉后 LVM_SETITEMPOSITION
+        // 会精确落到我们给定的像素点（这些点本身就是网格点），写完再恢复原设置。
+        let ext = d.ext_style();
+        let was_snap = (ext & LVS_EX_SNAPTOGRID) != 0;
+        if was_snap {
+            d.set_ext_style(ext & !LVS_EX_SNAPTOGRID);
+            std::thread::sleep(std::time::Duration::from_millis(120));
+        }
+
         for m in moves {
             let lvx = work.left + m.x - origin.x;
             let lvy = work.top + m.y - origin.y;
             d.set_pos(m.index, lvx, lvy);
         }
         std::thread::sleep(std::time::Duration::from_millis(180));
+
+        // 恢复“对齐到网格”原设置：图标已精确落在网格点上，恢复不会再把它们挤开。
+        if was_snap {
+            d.set_ext_style(ext);
+        }
 
         let mut moved = Vec::with_capacity(moves.len());
         let mut mismatched = 0usize;
@@ -807,5 +829,17 @@ mod tests {
         let old = SavedGrid { cw: 93, ch: 125, ox: 0, oy: 5, cols: 27, rows: 11 };
         // 网格相同不做换算，保留原像素（包括贴着底边、标签被任务栏压住的用户原位置）
         assert_eq!(remap_pos(0, 1362, Some(&old), &cur, 2560, 1380), (0, 1362));
+    }
+
+    #[test]
+    fn snap_grid_toggle_preserves_other_styles() {
+        // 落位期间只清掉 LVS_EX_SNAPTOGRID 一位，写回时恢复原样式；
+        // 其它扩展样式位不应被误伤。
+        let ext: u32 = 0x000D_0000 | LVS_EX_SNAPTOGRID; // 假设还有别的扩展样式位
+        let was_snap = (ext & LVS_EX_SNAPTOGRID) != 0;
+        assert!(was_snap);
+        let during = ext & !LVS_EX_SNAPTOGRID;
+        assert_eq!(during & LVS_EX_SNAPTOGRID, 0);
+        assert_eq!(during | LVS_EX_SNAPTOGRID, ext); // 恢复后与原始完全一致
     }
 }

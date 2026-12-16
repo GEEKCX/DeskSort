@@ -441,9 +441,15 @@
         el.dataset.rule = '';
         el.style.transform = 'translate3d(' + X(bx).toFixed(2) + 'px,' + Y(by).toFixed(2) + 'px,0)';
       } else {
-        p = L.pos.get(it.id) || it;
+        var ideal = L.pos.get(it.id) || it;
+        // 整理已完成、且顺序没有再改动时，直接画重新扫描回来的真实坐标。
+        // 这样预览永远等于桌面实际；即便个别图标因系统原因没能到位，也不会“假装整齐”。
+        var settled = state.applied && state.appliedSig === stateSig();
+        var px = settled ? it.x : ideal.x;
+        var py = settled ? it.y : ideal.y;
+        p = ideal; // 分组/配色仍用理想布局的归属，保证色带、标签对得上
         el.dataset.rule = p.rule || '';
-        el.style.transform = 'translate3d(' + X(p.x).toFixed(2) + 'px,' + (Y(p.y) + topPad).toFixed(2) + 'px,0)';
+        el.style.transform = 'translate3d(' + X(px).toFixed(2) + 'px,' + (Y(py) + topPad).toFixed(2) + 'px,0)';
       }
     });
 

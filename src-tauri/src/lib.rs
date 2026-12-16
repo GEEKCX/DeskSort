@@ -183,6 +183,66 @@ pub fn self_test_roundtrip() -> Result<String, String> {
     Ok(report)
 }
 
+/// 命令行自检：把所有图标整体按网格平移一列（目标格全部被别的图标占用），
+/// 验证 snapToGrid 开启时落位仍精确到位、无“挤压错位”，随后撤销还原。
+/// 这直接复现用户报告的“整理后对不上 / 出现空缺”场景。
+pub fn self_test_swap() -> Result<String, String> {
+    let before = desktop::scan()?;
+    if before.items.len() < 2 {
+        return Err("桌面图标太少，无法自检".into());
+    }
+    let grid = before.grid;
+    let mut moves = Vec::new();
+    for it in &before.items {
+        if it.x + grid.cw > before.work.w {
+            continue;
+        }
+        moves.push(desktop::MoveIn {
+            index: it.index,
+            name: it.name.clone(),
+            x: it.x + grid.cw,
+            y: it.y,
+        });
+    }
+    if moves.is_empty() {
+        return Err("没有可平移的图标".into());
+    }
+
+    let mut report = String::new();
+    report.push_str(&format!(
+        "[before] items={} grid={}x{} snapToGrid={} auto={}\n",
+        before.items.len(), grid.cols, grid.rows, before.snap_to_grid, before.auto_arrange
+    ));
+
+    let (out, snap) = desktop::apply_moves(&moves)?;
+    let exact = moves
+        .iter()
+        .zip(out.moved.iter())
+        .filter(|(want, got)| (want.x - got.x).abs() <= 2 && (want.y - got.y).abs() <= 2)
+        .count();
+    report.push_str(&format!(
+        "[apply] applied={} mismatched={} exact={}/{}\n",
+        out.applied, out.mismatched, exact, moves.len()
+    ));
+
+    desktop::restore(&snap)?;
+    let back = desktop::scan()?;
+    let mut diffs = 0;
+    for old in &before.items {
+        if let Some(now) = back.items.iter().find(|x| x.index == old.index && x.name == old.name) {
+            if (now.x, now.y) != (old.x, old.y) {
+                diffs += 1;
+            }
+        }
+    }
+    report.push_str(&format!("[undo] 与整理前位置不一致={}\n", diffs));
+
+    if out.mismatched > 0 || exact < moves.len() || diffs > 0 {
+        return Err(format!("自检未通过：{}\n", report));
+    }
+    Ok(report)
+}
+
 /// 命令行自检：模拟「应用命令 → 快照落盘 → 重启后读取 → 撤销」的完整流程。
 pub fn self_test_flow() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("desksort_flow_{}", std::process::id()));

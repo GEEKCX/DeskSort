@@ -27,8 +27,8 @@
 
 前往 [Releases](https://github.com/yuanshipoem/DeskSort/releases) 下载：
 
-- **`DeskSort_0.1.1_x64-setup.exe`**：NSIS 安装包（推荐），按向导安装即可。
-- **`DeskSort_0.1.1_x64-portable.exe`**：绿色免安装单文件，双击即用。
+- **`DeskSort_0.1.2_x64-setup.exe`**：NSIS 安装包（推荐），按向导安装即可。
+- **`DeskSort_0.1.2_x64-portable.exe`**：绿色免安装单文件，双击即用。
 
 系统要求：Windows 10 1809 及以上 / Windows 11（x64），WebView2 运行时（Windows 11 已自带；Windows 10 如缺失，安装包会自动安装）。
 
@@ -94,6 +94,7 @@ docs/screenshots/       README 截图
 - 不走 `SendKeys`/模拟鼠标，直接通过 Win32 消息跨进程操作桌面的 `SysListView32`：`LVM_GETITEMCOUNT`、`LVM_GETITEMW`、`LVM_GETITEMPOSITION`、`LVM_SETITEMPOSITION`、`LVM_GETITEMSPACING` 等，读写坐标即时生效。
 - 启动最早处设置 `SetProcessDpiAwarenessContext(-4)`（Per-Monitor V2），坐标与网格在 150% 缩放下同样准确。
 - 整理时若桌面开着「自动排列」（`LVS_AUTOARRANGE`），先临时关闭再落位；网格原点会随之漂移，扫描时按现有图标位置取众数反推。
+- 落位期间会临时关闭「对齐到网格」（`LVS_EX_SNAPTOGRID`）：否则目标格仍被别的图标占着时，Windows 会把写入的图标吸附到相邻空格，导致「没摆到预期位置」和桌面空洞；精确落位后再恢复原设置。整理完成后预览直接采用重新扫描的真实坐标，所见即所得。
 - `.lnk` 通过 `IShellLinkW` + `IPersistFile` 解析真实目标再分类；图标由 `SHGetFileInfoW` / 已知文件夹 ID 列表提取，经 `GetDIBits` 转 RGBA 后用 `png` 编码。
 - 前端布局：序列第 *i* 项落在第 `floor(i / rows)` 列、`i % rows` 行，与真实桌面网格一一对应；网格容量只统计完整落在工作区内的格子（`cols = floor((work.w - ox) / cw)`），并以 `cols × rows` 为硬上限，放不下时先收回留白、再提示溢出，绝不把图标排到屏幕外。
 - 桌面变化感知：前端轮询轻量命令 `desk_metrics`（只读数量、间距、工作区与网格，不读名称和图标），签名变化即自动重扫重排；整理前还会再核对一次。
@@ -102,5 +103,5 @@ docs/screenshots/       README 截图
 ## 致谢与许可
 
 - 制作者：**tony·黄**
-- 版本：v0.1.1
+- 版本：v0.1.2
 - 许可：[MIT](LICENSE)
