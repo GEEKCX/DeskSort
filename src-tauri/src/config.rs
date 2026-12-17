@@ -110,7 +110,7 @@ impl Default for DeskConfig {
 impl DeskConfig {
     /// 把未知主题（手改配置 / 新版本回退）收敛回默认值，避免页面落入没有配色规则的状态。
     pub fn sanitize(&mut self) {
-        if !matches!(self.theme.as_str(), "system" | "pine" | "lamp") {
+        if !matches!(self.theme.as_str(), "system" | "pine" | "lamp" | "gallant") {
             self.theme = default_theme();
         }
     }
@@ -181,6 +181,9 @@ mod tests {
         let mut c: DeskConfig = serde_json::from_str(r#"{"theme":"pine"}"#).unwrap();
         c.sanitize();
         assert_eq!(c.theme, "pine");
+        let mut c: DeskConfig = serde_json::from_str(r#"{"theme":"gallant"}"#).unwrap();
+        c.sanitize();
+        assert_eq!(c.theme, "gallant");
     }
 
     #[test]

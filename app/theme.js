@@ -1,6 +1,6 @@
 /* 桌序 · 主题切换
- * 模式：system（跟随系统）/ pine（松烟 · 浅色）/ lamp（青灯 · 深色）
- * 生效值写到 <html data-theme="pine|lamp">，真正的配色在 theme.css 的变量里。
+ * 模式：system（跟随系统）/ pine（松烟 · 浅色）/ lamp（青灯 · 深色）/ gallant（果敢 · 蓝白红）
+ * 生效值写到 <html data-theme="pine|lamp|gallant">，真正的配色在 theme.css 的变量里。
  *
  * 本文件在 <head> 同步加载：顶部先按 localStorage 镜像定下首帧主题，避免闪一下浅色；
  * 后端配置（DeskConfig.theme）加载后再由 syncFromConfig 校准，配置才是最终依据。
@@ -12,12 +12,14 @@
   var MODES = [
     { id: 'pine', name: '松烟', en: 'PINE', desc: '浅色 · 纸白墨字，朱砂批注' },
     { id: 'lamp', name: '青灯', en: 'LAMP', desc: '深色 · 墨绿夜色，青灯伴读' },
+    { id: 'gallant', name: '果敢', en: 'GALLANT', desc: '浅色 · 白为主，蓝红点缀' },
     { id: 'system', name: '跟随系统', en: 'AUTO', desc: '随 Windows 深浅色切换' }
   ];
-  var NAMES = { pine: '松烟', lamp: '青灯' };
+  var NAMES = { pine: '松烟', lamp: '青灯', gallant: '果敢' };
   var ICON = {
     pine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.9"/><path d="M12 3.2v2.1M12 18.7v2.1M3.2 12h2.1M18.7 12h2.1M5.8 5.8l1.5 1.5M16.7 16.7l1.5 1.5M18.2 5.8l-1.5 1.5M7.3 16.7l-1.5 1.5"/></svg>',
-    lamp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M19.6 14.6A8 8 0 0 1 9.4 4.4 8.2 8.2 0 1 0 19.6 14.6Z"/><path d="M17.2 4.2v2.2M16.1 5.3h2.2" opacity=".85"/></svg>'
+    lamp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M19.6 14.6A8 8 0 0 1 9.4 4.4 8.2 8.2 0 1 0 19.6 14.6Z"/><path d="M17.2 4.2v2.2M16.1 5.3h2.2" opacity=".85"/></svg>',
+    gallant: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3.4l7 2.9v5.3c0 4.2-2.9 7.5-7 9-4.1-1.5-7-4.8-7-9V6.3Z"/><path d="M8.5 9.5l3.5 3.7 3.5-3.7"/></svg>'
   };
   var TICK = '<svg class="tk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.8 12.6l4.6 4.6 9.8-10.2"/></svg>';
   var root = document.documentElement;
@@ -101,7 +103,7 @@
   }
 
   function buildMenu() {
-    var html = '<p class="theme-pop-head">外观主题</p><p class="theme-pop-sub">两种纸色，同一张书桌。</p><div role="none">';
+    var html = '<p class="theme-pop-head">外观主题</p><p class="theme-pop-sub">三种纸色，同一张书桌。</p><div role="none">';
     MODES.forEach(function (m) {
       var swCls = m.id === 'system' ? 'sw sw-auto' : ('sw sw-' + m.id);
       html += '<button class="theme-opt" type="button" role="menuitemradio" aria-checked="false" data-mode="' + m.id + '" tabindex="-1">' +

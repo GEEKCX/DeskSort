@@ -55,16 +55,17 @@ async function shot(file) {
 
 await cmd('Page.enable'); await sl(2200);
 let count = 0;
-for (const theme of ['pine', 'lamp']) {
+for (const theme of ['pine', 'lamp', 'gallant']) {
   for (const z of ZOOMS) {
     const dir = `${theme}_${z.id}`;
     mkdirSync(join(root, dir), { recursive: true });
     await cmd('Emulation.setDeviceMetricsOverride', {
       width: z.width, height: z.height, deviceScaleFactor: z.dsf, mobile: false,
     });
-    // 每个组合都从同一干净状态开始：清历史、定主题、隐藏首次提示（避免截图噪声）
+    // 每个组合都从同一干净状态开始：清历史与上手标记、定主题，保留 R2 三步引导条
     await ev(`(function(){
       localStorage.removeItem('desksort.mock.history');
+      localStorage.removeItem('desksort.onboardDone');
       localStorage.setItem('desksort.pinHint','1');
       window.__desksortTheme.setMode('${theme}');
     })()`);
@@ -98,5 +99,5 @@ for (const theme of ['pine', 'lamp']) {
   }
 }
 await cmd('Emulation.clearDeviceMetricsOverride');
-console.log(`MATRIX DONE ${count} shots (${STATES.length} states × ${ZOOMS.length} zooms × 2 themes)`);
+console.log(`MATRIX DONE ${count} shots (${STATES.length} states × ${ZOOMS.length} zooms × 3 themes)`);
 ws.close(); ch.kill();

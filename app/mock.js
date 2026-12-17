@@ -7,7 +7,17 @@ window.__MOCK_SCAN__ = {"work":{"w":2560,"h":1380},"grid":{"cw":93,"ch":125,"ox"
   var HIST_KEY = 'desksort.mock.history';
   try { hist = JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch (e) { hist = []; }
   function saveHist() { try { localStorage.setItem(HIST_KEY, JSON.stringify(hist)); } catch (e) {} }
-  function reset() { cur = JSON.parse(JSON.stringify(window.__MOCK_SCAN__)); snap = null; undoGrid = null; }
+  function reset() {
+    cur = JSON.parse(JSON.stringify(window.__MOCK_SCAN__));
+    snap = null; undoGrid = null;
+    // R3 真实图标走查：若走查脚本写入了图标覆盖，则每次 reset 都套用，保证刷新后仍在
+    try {
+      var ov = JSON.parse(localStorage.getItem('desksort.mock.icons') || 'null');
+      if (ov && Array.isArray(ov)) {
+        cur.items.forEach(function (it, i) { if (ov[i]) it.icon = ov[i]; });
+      }
+    } catch (e) { /* 忽略 */ }
+  }
   reset();
   window.__mockSetDesktop = function (patch) {
     if (patch.work) cur.work = patch.work;

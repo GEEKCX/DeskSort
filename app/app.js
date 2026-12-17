@@ -187,6 +187,7 @@
   var pop = document.getElementById('pop');
   var canvas = document.getElementById('canvas');
   var surface = document.getElementById('surface');
+  var surfaceView = document.getElementById('surfaceView') || surface;
   var legendEl = document.getElementById('legend');
   var legendRows = document.getElementById('legendRows');
   var legendFoot = document.getElementById('legendFoot');
@@ -201,6 +202,9 @@
   var undoBtn = document.getElementById('undoBtn');
   var historyList = document.getElementById('historyList');
   var historyCount = document.getElementById('historyCount');
+  var historyBox = document.getElementById('historyBox');
+  var onboard = document.getElementById('onboard');
+  var onboardClose = document.getElementById('onboardClose');
 
   var iconEls = new Map();
   var blockEl = null;
@@ -208,6 +212,7 @@
   var chipsEl = null;
   var drag = null;
   var lastW = -1;
+  var lastH = -1;
   var barFlash = '';
   var stateTip = null;
 
@@ -251,8 +256,8 @@
   var applying = false;
   var metricsBusy = false;
   var WATCH_MSG = '检测到桌面图标大小、缩放或分辨率有变化，已按新的网格重新排好预览。';
-  var FIT_GUARD_KEY = 'desksort.fitGuard';
   var PIN_HINT_KEY = 'desksort.pinHint';
+  var ONBOARD_KEY = 'desksort.onboardDone';
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 忽略 */ } }
 
@@ -260,6 +265,20 @@
     live.textContent = '';
     window.setTimeout(function () { live.textContent = msg; }, 30);
   }
+
+  // R2 · 三步上手：默认显示，用户关闭或完成首次整理后写盘不再出现；
+  // 关于页提供「重新显示上手提示」入口，随时可以叫回来。
+  function syncOnboard() {
+    if (!onboard) return;
+    onboard.hidden = lsGet(ONBOARD_KEY) === '1';
+  }
+  function dismissOnboard() {
+    lsSet(ONBOARD_KEY, '1');
+    syncOnboard();
+  }
+  window.__desksortOnboard = {
+    reset: function () { try { localStorage.removeItem(ONBOARD_KEY); } catch (e) { /* 忽略 */ } syncOnboard(); }
+  };
 
   function activeOrder() { return state.orders[state.scene]; }
 
@@ -303,6 +322,11 @@
       if (b.dataset.gap) b.setAttribute('aria-pressed', b.dataset.gap === state.gap ? 'true' : 'false');
       if (b.dataset.fit) b.setAttribute('aria-pressed', b.dataset.fit === state.fit ? 'true' : 'false');
     });
+    // R4 · 视图取舍说明随尺度切换：全览一眼看全，放大标签更大
+    var fitDesc = document.getElementById('fitDesc');
+    if (fitDesc) fitDesc.textContent = state.fit === 'fill'
+      ? '放大：标签更大好认，可上下滚动'
+      : '全览：整块桌面一眼看全，小标签悬停看全名';
     canvas.classList.toggle('no-zones', !state.showZones);
     canvas.classList.toggle('fit-fill', state.fit === 'fill' && state.view === 'after');
   }
@@ -539,25 +563,6 @@
     };
   }
 
-  // 预览可读下限（U1）：首次进入时若「全览」会把图标标签压到 11px 以下，
-  // 自动改用「放大」并给一行说明；用户手动切过之后不再覆盖其选择。
-  function maybeReadableFit() {
-    if (!scan || state.fit !== 'focus' || state.view !== 'after') return false;
-    if (lsGet(FIT_GUARD_KEY) === '1') return false;
-    var W = (surface && surface.clientWidth ? surface.clientWidth : 840) - 32;
-    var P = 8;
-    var fb = focusBox(computeLayout());
-    var scale = Math.min((W - 2 * P - 8) / fb.w, 620 / fb.h);
-    if (!(scale > 0)) return false;
-    if (scan.grid.cw * scale * 0.24 >= 11 - 0.01) return false;
-    lsSet(FIT_GUARD_KEY, '1');
-    state.fit = 'fill';
-    barFlash = '已放大到可读比例，可滚动看全貌；可在下方切回「全览」。';
-    syncStrip();
-    saveConfig();
-    return true;
-  }
-
   // 全览下标签过小时的全名气泡（悬停 / 聚焦图标显示）
   var iconTip = null;
   function ensureIconTip() {
@@ -633,9 +638,12 @@
     if (!scan) return;
     var L = computeLayout();
     lastLayout = L;
-    // 用 surface 的宽度作基准：聚焦模式下 canvas 会收缩居中，若用 canvas.clientWidth
-    // 会造成"画布越窄→缩放越小→画布更窄"的反馈震荡。
-    var surfW = (surface && surface.clientWidth ? surface.clientWidth : 840) - 32;
+    // 用内层滚动区 .surface-view 的尺寸作基准：聚焦模式下 canvas 会收缩居中，若用 canvas.clientWidth
+    // 会造成"画布越窄→缩放越小→画布更窄"的反馈震荡。高度也取可视区，尺度才能封顶在预览框里。
+    var viewClientW = surfaceView && surfaceView.clientWidth ? surfaceView.clientWidth : 840;
+    var viewClientH = surfaceView && surfaceView.clientHeight ? surfaceView.clientHeight : 640;
+    var surfW = viewClientW - 32;
+    var availH = Math.max(160, viewClientH - 32);
     var W = surfW;
     var P = 8;
     var before = state.view === 'before';
@@ -660,10 +668,19 @@
       var fb = focusBox(L);
       viewW = fb.w;
       viewH = fb.h;
-      // 全览：整块缩放一眼看全（高度不超过 620px）；放大：铺满宽度，允许上下滚动看细节
-      scale = state.fit === 'fill'
-        ? (W - 2 * P - 8) / viewW
-        : Math.min((W - 2 * P - 8) / viewW, 620 / viewH);
+      // R4 · 两种尺度都封顶在预览框内：
+      //   全览 = 整块等比缩进可视区（宽高都放下，不滚动）；
+      //   放大 = 放大到标签 12px 好认为止（画布封顶在可视区 1.75 倍），
+      //          不再「铺满宽度」把 4×11 的竖长块拉成 3000px 的巨幅长卷。
+      var scaleFit = Math.min((W - 2 * P - 8) / viewW, (availH - 2 * P) / viewH);
+      if (state.fit === 'fill') {
+        var labelScale = 12 / (0.24 * scan.grid.cw);
+        var zoomCap = (availH * 1.75 - 2 * P) / viewH;
+        scale = Math.min((W - 2 * P - 8) / viewW, Math.max(scaleFit, Math.min(labelScale, zoomCap)));
+      } else {
+        scale = scaleFit;
+      }
+      if (!(scale > 0.05)) scale = 0.05;
       focusW = viewW * scale + 2 * P;
       canvas.style.width = Math.ceil(focusW) + 'px';
       // 图标块从网格原点起，聚焦时平移到画布左上角
@@ -674,11 +691,11 @@
     var chPx = scan.grid.ch * scale;
     var clamp = function (lo, hi, v) { return Math.max(lo, Math.min(hi, v)); };
 
-    // 读下限：图标标签自然尺寸不足 10.5px 时不再硬缩，隐藏文字（悬停看全名气泡）；
+    // 读下限：图标标签自然尺寸不足 9.8px 时不再硬缩，隐藏文字（悬停看全名气泡）；
     // 分组标签最小 10px，自然尺寸不足 10px 时不再缩字，只留一枚分类色点。
     var iconNatural = cwPx * 0.24;
     var iconFs = clamp(9.5, 12, iconNatural);
-    var hideLabels = !before && state.fit === 'focus' && iconNatural < 10.5 - 0.005;
+    var hideLabels = !before && iconNatural < 9.8 - 0.005;
     var zoneNatural = cwPx * 0.22;
     var zoneDotOnly = zoneNatural < 10 - 0.005;
     var zoneFs = 10;
@@ -823,9 +840,10 @@
     app.classList.toggle('is-applied', isDone);
     app.classList.toggle('is-busy', state.busy);
     ctaBtn.classList.toggle('is-done', isDone);
+    ctaBtn.classList.toggle('is-applying', state.busy);
     ctaBtn.disabled = state.busy || isDone || !ITEMS.length || over;
     ctaBtn.innerHTML = state.busy
-      ? '<span>正在整理…</span>'
+      ? '<span>正在按规则落位…</span>'
       : isDone
         ? icon('check', 15, 2.3) + '<span>已整理</span>'
         : over
@@ -850,7 +868,7 @@
     } else if (barFlash) {
       note = barFlash;
     } else if (isDone) {
-      note = '桌面已按现在的顺序摆好。';
+      note = '桌面已按这套规则摆好。改动规则后可再整理一次，或随时撤销。';
     } else if (state.applied) {
       note = '顺序有改动，再整理一次才会生效。';
     } else if (state.canUndo && state.view === 'before') {
@@ -1404,6 +1422,16 @@
   function renderHistory() {
     if (!historyList) return;
     historyCount.textContent = history.length + ' 条';
+    // R2 · 折叠态给出最近一次整理时间，展开态独立滚动不撑爆左栏（R4 精简为「最近 …」）
+    if (historyBox) {
+      var cue = historyBox.querySelector('.history-peek');
+      if (history.length && cue) {
+        cue.textContent = '最近 ' + fmtHistoryTime(history[0].ts);
+        cue.hidden = false;
+      } else if (cue) {
+        cue.hidden = true;
+      }
+    }
     if (!history.length) {
       historyList.innerHTML = '<p class="history-empty">还没有整理记录。整理一次后，这里会留下可以回去的位置。</p>';
       return;
@@ -1704,6 +1732,7 @@
       rebuildIcons();
       syncStrip();
       renderRules();
+      dismissOnboard();
       paint();
       await loadHistory();
       var msg = '已整理 ' + ITEMS.length + ' 个图标，桌面按新顺序排好了。可以随时撤销。';
@@ -1766,7 +1795,7 @@
     var el = closestIcon(e.target);
     if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) hideIconTip();
   });
-  if (surface) surface.addEventListener('scroll', hideIconTip, { passive: true });
+  if (surfaceView) surfaceView.addEventListener('scroll', hideIconTip, { passive: true });
   addBtn.addEventListener('click', function (e) {
     e.stopPropagation();
     var opening = !state.popOpen;
@@ -1853,7 +1882,6 @@
       } else if (b.dataset.fit) {
         if (state.fit === b.dataset.fit) return;
         state.fit = b.dataset.fit;
-        lsSet(FIT_GUARD_KEY, '1');
       }
       barFlash = '';
       syncStrip();
@@ -1904,6 +1932,8 @@
     }
   };
 
+  if (onboardClose) onboardClose.addEventListener('click', function () { dismissOnboard(); });
+
   aboutBtn.addEventListener('click', function () {
     if (state.popOpen) { state.popOpen = false; state.editingRule = null; syncPop(); }
     if (window.__desksortTheme && window.__desksortTheme.closeMenu) window.__desksortTheme.closeMenu();
@@ -1917,6 +1947,11 @@
   });
   aboutMask.addEventListener('mousedown', function (e) {
     if (e.target === aboutMask) { state.aboutOpen = false; syncAbout(); }
+  });
+  var aboutReonboard = document.getElementById('aboutReonboard');
+  if (aboutReonboard) aboutReonboard.addEventListener('click', function () {
+    if (window.__desksortOnboard) window.__desksortOnboard.reset();
+    announce('已重新显示三步上手提示。');
   });
 
   // 窗口控制（Tauri 内才生效）
@@ -1946,6 +1981,7 @@
     } catch (err) { /* 首次启动或后端暂不可用时沿用默认值 */ }
     syncToggle();
     syncScenes();
+    syncOnboard();
     renderRules();
     syncStrip();
     try {
@@ -1956,28 +1992,30 @@
       barFlash = '读取桌面失败：' + errText(err);
     }
     rebuildIcons();
-    var fitPromoted = maybeReadableFit();
     syncStrip();
     renderRules();
     paint();
-    if (fitPromoted) announce(barFlash);
     maybePinHint();
     await loadHistory();
     startWatch();
-    lastW = surface ? surface.clientWidth : canvas.clientWidth;
+    // R4 · 预览尺度同时取决于可视区宽和高（全览/放大都在框内封顶），两者任一变化都重算
+    var viewSize = function () {
+      return surfaceView ? [surfaceView.clientWidth, surfaceView.clientHeight] : [canvas.clientWidth, 0];
+    };
+    var sz0 = viewSize();
+    lastW = sz0[0]; lastH = sz0[1];
+    var onViewResize = function () {
+      var s = viewSize();
+      if (!scan) return;
+      if (Math.abs(s[0] - lastW) > 0.5 || Math.abs(s[1] - lastH) > 0.5) {
+        lastW = s[0]; lastH = s[1];
+        paint();
+      }
+    };
     if (window.ResizeObserver) {
-      new ResizeObserver(function () {
-        var w = surface ? surface.clientWidth : canvas.clientWidth;
-        if (Math.abs(w - lastW) > 0.5 && scan) {
-          lastW = w;
-          paint();
-        }
-      }).observe(surface || canvas);
+      new ResizeObserver(onViewResize).observe(surfaceView || canvas);
     } else {
-      window.addEventListener('resize', function () {
-        var w = surface ? surface.clientWidth : canvas.clientWidth;
-        if (Math.abs(w - lastW) > 0.5 && scan) { lastW = w; paint(); }
-      });
+      window.addEventListener('resize', onViewResize);
     }
   })();
 })();

@@ -65,7 +65,7 @@ check('CSP 安全：页面无内联脚本，主题层为外部文件', await ev(
 // ── 2. 打开菜单 ──────────────────────────────────────────────────────
 await ev(`document.getElementById('themeBtn').click()`); await sl(200);
 check('打开菜单：可见 + aria-expanded=true', await ev(`!document.getElementById('themePop').hidden && document.getElementById('themeBtn').getAttribute('aria-expanded')==='true'`));
-check('三个模式、已选项为「跟随系统」', await ev(`(function(){var els=[].slice.call(document.querySelectorAll('.theme-opt'));var c=els.filter(function(e){return e.getAttribute('aria-checked')==='true'}).map(function(e){return e.dataset.mode});return els.length===3&&c.length===1&&c[0]==='system'})()`));
+check('四个模式、已选项为「跟随系统」', await ev(`(function(){var els=[].slice.call(document.querySelectorAll('.theme-opt'));var c=els.filter(function(e){return e.getAttribute('aria-checked')==='true'}).map(function(e){return e.dataset.mode});return els.length===4&&c.length===1&&c[0]==='system'})()`));
 check('打开后焦点在已选项', await ev(`document.activeElement.classList.contains('theme-opt') && document.activeElement.dataset.mode==='system'`));
 check('每项都有配色缩略 + 名称 + 说明 + 勾选位', await ev(`[].every.call(document.querySelectorAll('.theme-opt'),function(e){return e.querySelector('.sw')&&e.querySelector('strong')&&e.querySelector('small')&&e.querySelector('.tk')})`));
 check('说明文字单行不折行', await ev(`[].every.call(document.querySelectorAll('.theme-opt small'),function(e){return e.getBoundingClientRect().height<19})`), await ev(`[].map.call(document.querySelectorAll('.theme-opt small'),function(e){return Math.round(e.getBoundingClientRect().height)}).join(',')`));
@@ -120,10 +120,24 @@ await reload();
 check('刷新后仍为青灯', await ev(`document.documentElement.getAttribute('data-theme')==='lamp' && document.getElementById('themeLbl').textContent==='青灯'`));
 check('刷新后配置仍为 lamp', await ev(`(function(){try{return JSON.parse(${CFG_KEY}).theme==='lamp'}catch(e){return false}})()`));
 
+// ── 8.5 果敢：蓝白红三色主题 ────────────────────────────────────────
+await ev(`document.getElementById('themeBtn').click()`); await sl(160);
+await ev(`document.querySelector('.theme-opt[data-mode="gallant"]').click()`); await sl(700);
+check('选择果敢：data-theme=gallant / 模式 gallant / 镜像已写', await ev(`document.documentElement.getAttribute('data-theme')==='gallant' && window.__desksortTheme.getMode()==='gallant' && ${MIRROR}==='gallant'`));
+check('按钮文案与提示更新为果敢', await ev(`document.getElementById('themeLbl').textContent==='果敢' && /果敢/.test(document.getElementById('themeBtn').title)`));
+check('选择写入后端配置（DeskConfig.theme=gallant）', await ev(`(function(){try{return JSON.parse(${CFG_KEY}).theme==='gallant'}catch(e){return false}})()`));
+const gt = await ev(`(function(){var cs=getComputedStyle(document.documentElement);return {paper:cs.getPropertyValue('--paper').trim(),ver:cs.getPropertyValue('--ver').trim(),ink:cs.getPropertyValue('--ink').trim(),scheme:cs.colorScheme,body:getComputedStyle(document.body).backgroundColor,surface:getComputedStyle(document.querySelector('.surface')).backgroundColor,rc:document.querySelector('.rule').style.getPropertyValue('--rc'),band:[].map.call(document.querySelectorAll('.band'),function(e){return e.style.getPropertyValue('--rc')}).join('|')}})()`);
+check('果敢 token 生效（近白纸底 + 藏蓝墨 + 警示红点缀）', gt.paper === '#FFFFFF' && gt.ver === '#C8202B' && gt.ink === '#0E1A33', JSON.stringify({ paper: gt.paper, ver: gt.ver, ink: gt.ink }));
+check('果敢为浅色：color-scheme light / 近白底', gt.scheme === 'light' && gt.body === 'rgb(255, 255, 255)' && gt.surface === 'rgb(228, 232, 238)', [gt.scheme, gt.body, gt.surface].join(' / '));
+check('果敢切换后规则色缓存与预览色带同步换色', gt.rc.toLowerCase() === '#1f55b5' && gt.band.includes('#1F55B5'), gt.rc + ' / ' + gt.band.slice(0, 40));
+await reload();
+check('刷新后仍为果敢', await ev(`document.documentElement.getAttribute('data-theme')==='gallant' && document.getElementById('themeLbl').textContent==='果敢'`));
+check('刷新后配置仍为 gallant', await ev(`(function(){try{return JSON.parse(${CFG_KEY}).theme==='gallant'}catch(e){return false}})()`));
+
 // ── 9. 配置才是最终依据：镜像与配置冲突时按配置 ────────────────────
 await ev(`(function(){var c=JSON.parse(${CFG_KEY});c.theme='pine';localStorage.setItem('desksort.mock.config',JSON.stringify(c));})()`);
 await reload();
-check('配置 pine 覆盖镜像 lamp（以配置为准）', await ev(`document.documentElement.getAttribute('data-theme')==='pine' && window.__desksortTheme.getMode()==='pine' && document.getElementById('themeLbl').textContent==='松烟'`));
+check('配置 pine 覆盖镜像（以配置为准）', await ev(`document.documentElement.getAttribute('data-theme')==='pine' && window.__desksortTheme.getMode()==='pine' && document.getElementById('themeLbl').textContent==='松烟'`));
 check('镜像随配置校准为 pine', await ev(`${MIRROR}==='pine'`));
 
 // ── 10. 旧配置没有 theme 字段：正常启动、回落到跟随系统 ─────────────
@@ -132,7 +146,7 @@ await reload();
 check('旧配置无 theme 字段可正常读取（不报错、回落松烟）', await ev(`document.documentElement.getAttribute('data-theme')==='pine' && window.__desksortTheme.getMode()==='system' && document.getElementById('themeLbl').textContent==='松烟'`));
 check('未知主题值不破坏页面', await ev(`(function(){localStorage.setItem('desksort.mock.config', JSON.stringify({theme:'neon'})); return true})()`));
 await reload();
-check('未知 theme 仍有合法生效主题', await ev(`['pine','lamp'].indexOf(document.documentElement.getAttribute('data-theme'))>=0 && document.getElementById('themeLbl').textContent.length>0`));
+check('未知 theme 仍有合法生效主题', await ev(`['pine','lamp','gallant'].indexOf(document.documentElement.getAttribute('data-theme'))>=0 && document.getElementById('themeLbl').textContent.length>0`));
 
 // 恢复干净状态
 await ev(`localStorage.removeItem('desksort.mock.config'); localStorage.removeItem('desksort.themeMode')`);
@@ -166,7 +180,7 @@ const contrast = await ev(`(function(){
   function mix(a,b,t){var A=rgb(a),B=rgb(b);return '#'+A.map(function(x,i){return toHex((x*t+B[i]*(1-t))*255)}).join('')}
   function parseHexToRgb(v){var m=v.trim().match(/^#?([0-9a-f]{6})$/i); if(m)return m[1].toLowerCase()}
   var out={};
-  ['pine','lamp'].forEach(function(t){
+  ['pine','lamp','gallant'].forEach(function(t){
     document.documentElement.setAttribute('data-theme',t);
     var cs=getComputedStyle(document.documentElement);
     function g(k){return cs.getPropertyValue(k).trim()}
@@ -186,7 +200,7 @@ const contrast = await ev(`(function(){
 })()`);
 let minC = 99;
 for (const t of Object.keys(contrast)) for (const k of Object.keys(contrast[t])) minC = Math.min(minC, contrast[t][k]);
-check('两套主题关键文字对比度 ≥ 4.5（含 10 个分类色小字）', minC >= 4.5, JSON.stringify(contrast, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
+check('三套主题关键文字对比度 ≥ 4.5（含 10 个分类色小字）', minC >= 4.5, JSON.stringify(contrast, (k, v) => typeof v === 'number' ? Math.round(v * 100) / 100 : v));
 
 // 渲染后的 .sub-headline 实际字号与颜色
 const sub = await ev(`(function(){

@@ -1,5 +1,5 @@
 /* 桌序 · 主题层
-   松烟（浅色）与青灯（深色）共用同一套语义变量，两套主题只在 token 层不同。
+   松烟（浅色）、青灯（深色）与果敢（蓝白红）共用同一套语义变量，三套主题只在 token 层不同。
    本文件同时补充标题栏主题入口与菜单样式。 */
 
 :root{
@@ -51,6 +51,47 @@ html[data-theme="lamp"]{
   --sel:color-mix(in srgb, var(--ver) 34%, transparent);
 }
 
+/* ── 果敢：白甲为主，蓝红点缀 ─────────────────────────────────
+   灵感来自初代高达：机体主体是白的，蓝与红只是胸甲、盾牌和警示灯。
+   纸底是纯白（窗口、侧栏、弹层都是白甲），面板用极轻的中性冷灰做「装甲分缝」，
+   预览垫板加深一档成中性灰，把纯白的桌面与瓦片托出来；墨字用深藏蓝，
+   分隔线加粗到 20% 墨色（像机体刻线），蓝与红只留在分类色与警示红上。
+   对比度（WCAG 2.1，按正文标准核算）：
+   ink/paper 17.29 · ink-2/sheet 6.52 · ink-2/paper 7.05
+   ver/paper 5.68 · ver/sheet 5.25 · on-ver/ver 5.68 · on-ink/ink 17.29 */
+html[data-theme="gallant"]{
+  color-scheme: light;
+  --paper:#FFFFFF;
+  --sheet:#F5F6F8;
+  --ink:#0E1A33;
+  --ink-2:#4A5975;
+  --grid:#C3CCDA;
+  --ver:#C8202B;
+  --ver-deep:#9E1620;
+  --r-sys:#1F55B5;
+  --r-folder:#3B7AD2;
+  --r-app:#17336F;
+  --r-doc:#BE2A3D;
+  --r-media:#D4515F;
+  --r-pack:#66799E;
+  --r-other:#727E91;
+  --r-note:#1B74A8;
+  --r-data:#9A1F2E;
+  --r-custom:#C65A4E;
+  --on-ink:#FFFFFF;
+  --on-ver:#FFFFFF;
+  --surface:#E4E8EE;
+  --surface-sheen:rgba(255,255,255,.9);
+  --shade-rgb:10 20 42;
+  --mask:rgba(10,20,42,.36);
+  --tile-bg:#FFFFFF;
+  --tile-line:color-mix(in srgb, var(--ink) 20%, transparent);
+  --sel:color-mix(in srgb, var(--r-sys) 24%, transparent);
+  /* 机体刻线：分隔线比松烟更深一档，白底上才有结构感 */
+  --line:color-mix(in srgb, var(--ink) 20%, transparent);
+  --line-soft:color-mix(in srgb, var(--ink) 11%, transparent);
+}
+
 ::selection{background:var(--sel)}
 
 /* 深色下的小修：让「纸面」层次与边缘在暗处更清楚 */
@@ -64,6 +105,12 @@ html[data-theme="lamp"] .about-head{background:var(--paper)}
 html[data-theme="lamp"] .about-meta>div{background:var(--paper)}
 html[data-theme="lamp"] .cta:not(.is-done){box-shadow:0 10px 24px -12px rgb(226 104 68 / .55)}
 html[data-theme="lamp"] .icon.is-pinned .tile{background:color-mix(in srgb, var(--ver) 12%, var(--tile-bg));border-color:color-mix(in srgb, var(--ver) 58%, transparent)}
+
+/* 果敢：纯白桌面块 + 深一档的刻线，让「白甲」从灰垫板上立起来 */
+html[data-theme="gallant"] .surface{border-color:color-mix(in srgb, var(--ink) 22%, transparent);background-image:radial-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 1px, transparent 1.3px)}
+html[data-theme="gallant"] .desk-block{background:#FFFFFF;border-color:color-mix(in srgb, var(--ink) 24%, transparent);box-shadow:0 1px 0 rgba(10,20,42,.05),0 10px 24px -18px rgba(10,20,42,.28)}
+html[data-theme="gallant"] .band.alt{background:color-mix(in srgb, var(--grid) 38%, transparent)}
+html[data-theme="gallant"] .tile{box-shadow:0 1px 0 rgba(10,20,42,.06)}
 
 /* 主题切换时的柔和过渡（280ms 后由脚本移除；减少动态效果时自动关闭） */
 html.theme-anim *,
@@ -80,27 +127,27 @@ html.theme-anim *::after{
 /* ── 标题栏：主题入口与菜单 ── */
 .theme-wrap{position:relative;margin-left:auto;flex:none}
 .titlebar .about-btn{margin-left:4px}
-.theme-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border:1px solid transparent;border-radius:999px;background:transparent;font-size:12.5px;line-height:1;color:var(--ink-2);cursor:pointer;transition:background .16s,color .16s,border-color .16s}
+.theme-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border:1px solid transparent;border-radius:var(--r-pill);background:transparent;font-size:var(--fs1);line-height:1;color:var(--ink-2);cursor:pointer;transition:background var(--t-fast),color var(--t-fast),border-color var(--t-fast)}
 .theme-btn:hover,.theme-btn[aria-expanded="true"]{background:var(--sheet);color:var(--ink);border-color:var(--line)}
 .theme-btn .ic{width:14px;height:14px;flex:none;display:grid;place-items:center}
 .theme-btn .ic svg{width:14px;height:14px;display:block}
-.theme-btn .chev{width:10px;height:10px;flex:none;opacity:.6;transition:transform .18s var(--ease)}
+.theme-btn .chev{width:10px;height:10px;flex:none;opacity:.6;transition:transform var(--t-fast) var(--ease)}
 .theme-btn[aria-expanded="true"] .chev{transform:rotate(180deg)}
-.theme-btn:focus-visible{outline:2px solid var(--ver);outline-offset:1px}
+.theme-btn:focus-visible{outline:2px solid var(--ver);outline-offset:2px}
 
-.theme-pop{position:absolute;top:calc(100% + 9px);right:-38px;width:268px;padding:6px;background:var(--sheet);border:1px solid var(--line);border-radius:13px;
+.theme-pop{position:absolute;top:calc(100% + 9px);right:-38px;width:268px;padding:6px;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r-md);
   box-shadow:0 22px 48px -24px rgb(var(--shade-rgb) / .58),0 2px 8px -4px rgb(var(--shade-rgb) / .2);z-index:70;
   animation:themePopIn .16s var(--ease)}
 .theme-pop[hidden]{display:none}
 @keyframes themePopIn{from{opacity:0;transform:translateY(-4px) scale(.985)}to{opacity:1;transform:none}}
-.theme-pop-head{padding:5px 10px 5px;font-family:var(--serif);font-size:12.5px;font-weight:600;letter-spacing:.08em;color:var(--ink)}
-.theme-pop-sub{padding:0 10px 6px;font-size:11.5px;line-height:1.5;color:var(--ink-2)}
-.theme-opt{display:flex;align-items:center;gap:10px;width:100%;padding:8px 9px;border:0;border-radius:9px;background:transparent;text-align:left;color:var(--ink);cursor:pointer}
+.theme-pop-head{padding:5px 10px 5px;font-family:var(--serif);font-size:var(--fs1);font-weight:600;letter-spacing:.08em;color:var(--ink)}
+.theme-pop-sub{padding:0 10px 6px;font-size:var(--fs1);line-height:1.5;color:var(--ink-2)}
+.theme-opt{display:flex;align-items:center;gap:10px;width:100%;padding:8px 9px;border:0;border-radius:var(--r-sm);background:transparent;text-align:left;color:var(--ink);cursor:pointer}
 .theme-opt+.theme-opt{margin-top:1px}
 .theme-opt:hover{background:var(--paper)}
-.theme-opt:focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px var(--ver);background:var(--paper)}
+.theme-opt:focus-visible{outline:2px solid var(--ver);outline-offset:2px;background:var(--paper)}
 /* 配色缩略：三张微缩「纸面」，让模式不靠文字也能一眼分辨 */
-.sw{flex:none;width:36px;height:27px;border-radius:7px;border:1px solid rgba(21,35,27,.2);background:#EFF1E7;position:relative;overflow:hidden}
+.sw{flex:none;width:36px;height:27px;border-radius:var(--r-sm);border:1px solid rgba(21,35,27,.2);background:#EFF1E7;position:relative;overflow:hidden}
 .sw::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(21,35,27,.16) .7px, transparent .8px);background-size:5px 5px}
 .sw i{position:absolute;right:5px;bottom:4px;width:15px;height:17px;border-radius:3px;background:#FAFBF5;border:1px solid rgba(21,35,27,.18)}
 .sw b{position:absolute;left:6px;top:6px;width:6px;height:6px;border-radius:50%;background:#BF3A1B;z-index:1}
@@ -108,18 +155,23 @@ html.theme-anim *::after{
 .sw-lamp::before{background-image:radial-gradient(rgba(234,231,214,.16) .7px, transparent .8px)}
 .sw-lamp i{background:#1B2723;border-color:rgba(234,231,214,.24)}
 .sw-lamp b{background:#E26844}
+/* 果敢：上白、下蓝，红色点缀 */
+.sw-gallant{background:linear-gradient(180deg,#FFFFFF 0 60%,#1F57B8 60% 100%);border-color:rgba(17,28,51,.26)}
+.sw-gallant::before{background-image:radial-gradient(rgba(17,28,51,.16) .7px, transparent .8px)}
+.sw-gallant i{background:#FFFFFF;border-color:rgba(31,87,184,.36)}
+.sw-gallant b{background:#C8202B}
 .sw-auto{background:linear-gradient(135deg,#EFF1E7 0 49.5%,#0F1613 50% 100%)}
 .sw-auto::before{display:none}
 .sw-auto i{background:linear-gradient(135deg,#FAFBF5 0 49.5%,#1B2723 50% 100%);border-color:rgba(140,155,145,.45)}
 .sw-auto b{background:linear-gradient(135deg,#BF3A1B 0 50%,#E26844 50% 100%)}
 .theme-opt-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
-.theme-opt-tx strong{font-size:12.5px;font-weight:500;line-height:1.35;display:flex;align-items:center;gap:6px}
-.theme-opt-tx strong em{font-style:normal;font-family:var(--serif);font-size:10.5px;font-weight:500;letter-spacing:.1em;color:var(--ink-2);opacity:.85}
-.theme-opt-tx small{font-size:11.5px;line-height:1.4;color:var(--ink-2)}
+.theme-opt-tx strong{font-size:var(--fs1);font-weight:500;line-height:1.35;display:flex;align-items:center;gap:6px}
+.theme-opt-tx strong em{font-style:normal;font-family:var(--serif);font-size:var(--fs1);font-weight:500;letter-spacing:.08em;color:var(--ink-2)}
+.theme-opt-tx small{font-size:var(--fs1);line-height:1.45;color:var(--ink-2)}
 .theme-opt .tk{flex:none;width:14px;height:14px;color:var(--ver);opacity:0}
 .theme-opt[aria-checked="true"] .tk{opacity:1}
 .theme-opt[aria-checked="true"] .theme-opt-tx strong{font-weight:600}
-.theme-pop-foot{margin:5px 4px 1px;padding:8px 6px 3px;border-top:1px solid var(--line-soft);font-size:11.5px;line-height:1.55;color:var(--ink-2)}
+.theme-pop-foot{margin:5px 4px 1px;padding:8px 6px 3px;border-top:1px solid var(--line-soft);font-size:var(--fs1);line-height:1.55;color:var(--ink-2)}
 
 @media (max-width:680px){
   .theme-wrap{margin-left:0}

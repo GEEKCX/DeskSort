@@ -48,9 +48,9 @@ async function reload() {
 }
 await cmd('Page.enable'); await sl(2100);
 
-for (const theme of ['pine', 'lamp']) {
+for (const theme of ['pine', 'lamp', 'gallant']) {
   // 每个主题都从干净的整理记录开始
-  await ev(`localStorage.removeItem('desksort.mock.history'); window.__desksortTheme.setMode('${theme}');`);
+  await ev(`localStorage.removeItem('desksort.mock.history'); localStorage.removeItem('desksort.onboardDone'); window.__desksortTheme.setMode('${theme}');`);
   await sl(500);
   await reload();
 

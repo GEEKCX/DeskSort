@@ -51,10 +51,11 @@ await cmd('Page.enable');
 await cmd('Runtime.enable');
 await sl(3000);
 
-// ── 1. 首次进入的可读下限兜底 ─────────────────────────────────────────
-check('首次打开自动切到可读尺度「放大」', await ev(`document.querySelector('.spacing button[data-fit="fill"]').getAttribute('aria-pressed')==='true'`));
-check('提示说明已放大且可切回全览', await ev(`document.getElementById('barNote').textContent.indexOf('已放大到可读比例')>=0`), await ev(`document.getElementById('barNote').textContent`));
-check('用户选择已记住，后续不再覆盖', await ev(`localStorage.getItem('desksort.fitGuard')==='1'`));
+// ── 1. 首次进入默认「全览」：整块可见、不撑长页面、底栏不被预览盖住 ────
+check('首次打开默认「全览」', await ev(`document.querySelector('.spacing button[data-fit="focus"]').getAttribute('aria-pressed')==='true'`));
+check('预览面板不再被画布撑长', await ev(`(function(){var p=document.querySelector('.preview-panel');return p.scrollHeight<=p.clientHeight+1})()`));
+check('预览框止于舞台内，不盖住统计与底栏', await ev(`(function(){var s=document.getElementById('surface'),st=document.querySelector('.strip');var sb=s.getBoundingClientRect(),tb=st.getBoundingClientRect();var hit=document.elementFromPoint(tb.x+tb.width/2,tb.y+tb.height/2);return sb.bottom<=tb.top+0.5&&(hit===st||st.contains(hit));})()`));
+check('视图说明写明全览取舍', await ev(`document.getElementById('fitDesc').textContent.indexOf('全览：')===0`));
 
 // ── 2. 说明性文字下限 ─────────────────────────────────────────────────
 const small = await ev(`(function(){

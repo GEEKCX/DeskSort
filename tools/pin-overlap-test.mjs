@@ -96,7 +96,9 @@ try {
       var els = [].slice.call(document.querySelectorAll('.icon'));
       var rects = els.map(function(el){
         var b = el.getBoundingClientRect();
-        return { name: el.querySelector('.icon-label').textContent, x: b.x, y: b.y, w: b.width, h: b.height };
+        // 相对画布取坐标：R2 上手提示在首次整理后会消失，页面整体位移不应算作图标移动
+        var c = document.getElementById('canvas').getBoundingClientRect();
+        return { name: el.querySelector('.icon-label').textContent, x: b.x - c.x, y: b.y - c.y, w: b.width, h: b.height };
       });
       var hits = [];
       for (var i = 0; i < rects.length; i++) for (var j = i + 1; j < rects.length; j++) {
@@ -105,10 +107,11 @@ try {
         var oh = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
         if (ow > 0.5 && oh > 0.5) hits.push({ a: a.name, b: b.name, ow: Math.round(ow * 10) / 10, oh: Math.round(oh * 10) / 10 });
       }
+      var cv = document.getElementById('canvas').getBoundingClientRect();
       var pinned = rects.filter(function(r){
         var el = [].slice.call(document.querySelectorAll('.icon')).find(function(e){ return e.querySelector('.icon-label').textContent === r.name; });
         return el && el.classList.contains('is-pinned');
-      }).map(function(r){ return { name: r.name, x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10 }; });
+      }).map(function(r){ return { name: r.name, nx: Math.round(r.x / cv.width * 1000) / 1000, ny: Math.round(r.y / cv.height * 1000) / 1000 }; });
       return { hits: hits, count: rects.length, pinned: pinned };
     }
     return rectOverlaps();
@@ -130,9 +133,11 @@ try {
   const afterRes = await ev(`(function(){
     var els = [].slice.call(document.querySelectorAll('.icon'));
     var rects = els.map(function(el){
-      var b = el.getBoundingClientRect();
-      return { name: el.querySelector('.icon-label').textContent, pinned: el.classList.contains('is-pinned'), x: b.x, y: b.y, w: b.width, h: b.height };
-    });
+    var b = el.getBoundingClientRect();
+    // 相对画布取坐标：R2 上手提示在首次整理后会消失，页面整体纵向位移不应算作图标移动
+    var c = document.getElementById('canvas').getBoundingClientRect();
+    return { name: el.querySelector('.icon-label').textContent, pinned: el.classList.contains('is-pinned'), x: b.x - c.x, y: b.y - c.y, w: b.width, h: b.height };
+  });
     var hits = [];
     for (var i = 0; i < rects.length; i++) for (var j = i + 1; j < rects.length; j++) {
       var a = rects[i], b = rects[j];
@@ -140,17 +145,19 @@ try {
       var oh = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
       if (ow > 0.5 && oh > 0.5) hits.push({ a: a.name, b: b.name, ow: Math.round(ow * 10) / 10, oh: Math.round(oh * 10) / 10 });
     }
+    var cv = document.getElementById('canvas').getBoundingClientRect();
     return {
       count: rects.length,
       hits: hits,
-      pinned: rects.filter(function(r){ return r.pinned; }).map(function(r){ return { name: r.name, x: Math.round(r.x * 10) / 10, y: Math.round(r.y * 10) / 10 }; })
+      // 相对画布归一化：R4 预览会随引导条消失重新适配高度，整体缩放比例变化不算图标移位
+      pinned: rects.filter(function(r){ return r.pinned; }).map(function(r){ return { name: r.name, nx: Math.round(r.x / cv.width * 1000) / 1000, ny: Math.round(r.y / cv.height * 1000) / 1000 }; })
     };
   })()`);
   check('整理后图标总数未丢失', afterRes.count === total, JSON.stringify({ got: afterRes.count, total }));
   check('整理落位后零重叠（无同格占位）', afterRes.hits.length === 0, JSON.stringify(afterRes.hits.slice(0, 6)));
   check('整理后固定图标仍为 3 个且在原位', afterRes.pinned.length === 3 && afterRes.pinned.every(function (p) {
     const q = beforeRes.pinned.find(function (x) { return x.name === p.name; });
-    return q && Math.abs(q.x - p.x) <= 0.5 && Math.abs(q.y - p.y) <= 0.5;
+    return q && Math.abs(q.nx - p.nx) <= 0.02 && Math.abs(q.ny - p.ny) <= 0.02;
   }), JSON.stringify({ before: beforeRes.pinned, after: afterRes.pinned }));
 
   check('运行期间无 JS 异常', errors.length === 0, errors.join('\n'));

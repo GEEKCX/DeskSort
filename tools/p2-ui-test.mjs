@@ -55,7 +55,12 @@ await ev(`(function(){
       var d=document.createElement('div'); d.style.color='var('+name+')';
       document.body.appendChild(d); var c=getComputedStyle(d).color; d.remove(); return c;
     },
-    rgb: function(s){var m=(s||'').match(/\\d+(\\.\\d+)?/g); return m?m.slice(0,3).map(Number):[0,0,0]},
+    rgb: function(s){
+      var m=(s||'').match(/-?[0-9]+([.][0-9]+)?/g); if(!m) return [0,0,0];
+      var a=m.slice(0,3).map(Number);
+      if((s||'').trim().indexOf('color(srgb')===0) a=a.map(function(x){return Math.max(0,Math.min(255,x*255))});
+      return a;
+    },
     cr: function(a,b){
       function L(s){var v=window.__p2.rgb(s).map(function(x){x/=255;return x<=0.03928?x/12.92:Math.pow((x+0.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]}
       var l1=L(a),l2=L(b); if(l1<l2){var t=l1;l1=l2;l2=t} return (l1+.05)/(l2+.05);
@@ -70,17 +75,18 @@ const cta = await ev(`(function(){
   return {
     isDone:c.classList.contains('is-done'), disabled:c.disabled,
     text:c.textContent.trim(), bg:cs.backgroundColor, fg:cs.color, border:cs.borderTopWidth,
-    surface:window.__p2.tokenColor('--surface'), ink:window.__p2.tokenColor('--ink'),
-    undoColor:us.color, ver:window.__p2.tokenColor('--ver'),
+    surface:window.__p2.tokenColor('--surface'), sheet:window.__p2.tokenColor('--sheet'), ink:window.__p2.tokenColor('--ink'),
+    undoColor:us.color, undoBg:us.backgroundColor, undoShadow:us.boxShadow, undoWeight:us.fontWeight,
+    ver:window.__p2.tokenColor('--ver'), verDeep:window.__p2.tokenColor('--ver-deep'),
     note:document.getElementById('barNote').textContent.trim()
   };
 })()`);
 check('完成后进入 is-done 状态并禁用', cta.isDone && cta.disabled, JSON.stringify({ isDone: cta.isDone, disabled: cta.disabled }));
 check('CTA 文案为「✓ 已整理」语义', cta.text.includes('已整理'), cta.text);
-check('完成态用纸底描边，不再是墨色大块', cta.bg === cta.surface && parseFloat(cta.border) === 1, JSON.stringify({ bg: cta.bg, surface: cta.surface, border: cta.border }));
+check('完成态是朱砂印泥色胶囊，不再是灰掉的纸底按钮', cta.bg !== cta.surface && cta.bg !== cta.sheet && parseFloat(cta.border) === 1, JSON.stringify({ bg: cta.bg, surface: cta.surface, border: cta.border }));
 check('完成态文字用墨色', cta.fg === cta.ink, JSON.stringify({ fg: cta.fg, ink: cta.ink }));
-check('撤销按钮提权为朱砂色', cta.undoColor === cta.ver, JSON.stringify({ undo: cta.undoColor, ver: cta.ver }));
-check('完成态保留一行状态说明', cta.note.length > 0, cta.note);
+check('撤销按钮提权为朱砂深色次级按钮（描边 + 加粗）', cta.undoColor === cta.verDeep && /inset/.test(cta.undoShadow) && Number(cta.undoWeight) >= 500, JSON.stringify({ undo: cta.undoColor, verDeep: cta.verDeep, shadow: cta.undoShadow, weight: cta.undoWeight }));
+check('完成态提示给出下一步（再整理 / 撤销）', /撤销/.test(cta.note) && /再整理/.test(cta.note), cta.note);
 
 // ── 2. 关于弹层 inert 与焦点 ──────────────────────────────────────────
 const beforeAbout = await ev(`document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : ''`);
@@ -111,17 +117,18 @@ await ev(`document.getElementById('aboutClose').click()`); await sl(120);
 for (const mode of ['lamp', 'pine']) {
   await ev(`window.__desksortTheme.setMode('${mode}')`); await sl(250);
   const c = await ev(`(function(){
-    var c=document.getElementById('ctaBtn'),cs=getComputedStyle(c);
+    var c=document.getElementById('ctaBtn'),u=document.getElementById('undoBtn'),cs=getComputedStyle(c),us=getComputedStyle(u);
     return {
       theme:document.documentElement.getAttribute('data-theme'),
       bg:cs.backgroundColor, fg:cs.color, surface:window.__p2.tokenColor('--surface'), ink:window.__p2.tokenColor('--ink'),
+      undoBg:us.backgroundColor, undoFg:us.color,
       ctaText:window.__p2.cr(cs.color,cs.backgroundColor),
-      undoText:window.__p2.cr(window.__p2.tokenColor('--ver'),window.__p2.tokenColor('--surface')),
+      undoText:window.__p2.cr(us.color,us.backgroundColor),
       ink2:window.__p2.cr(window.__p2.tokenColor('--ink-2'),window.__p2.tokenColor('--sheet'))
     };
   })()`);
-  check(`${mode}：完成态仍为纸底墨字`, c.bg === c.surface && c.fg === c.ink, JSON.stringify(c));
-  check(`${mode}：新增配色对比度 ≥4.5`, Math.min(c.ctaText, c.undoText, c.ink2) >= 4.5, JSON.stringify({ cta: +c.ctaText.toFixed(2), undo: +c.undoText.toFixed(2), ink2: +c.ink2.toFixed(2) }));
+  check(`${mode}：完成态墨字 + 朱砂浅底（非纸底）`, c.bg !== c.surface && c.fg === c.ink, JSON.stringify(c));
+  check(`${mode}：完成态/撤销/说明文字对比度 ≥4.5`, Math.min(c.ctaText, c.undoText, c.ink2) >= 4.5, JSON.stringify({ cta: +c.ctaText.toFixed(2), undo: +c.undoText.toFixed(2), ink2: +c.ink2.toFixed(2) }));
 }
 
 check('无运行时异常', exceptions.length === 0, exceptions.join(' | '));
