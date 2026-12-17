@@ -47,24 +47,13 @@ fn read_index() -> Vec<HistoryEntry> {
 }
 
 fn write_index(entries: &[HistoryEntry]) -> Result<(), String> {
-    let dir = history_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建整理记录目录失败：{e}"))?;
-    let path = index_path();
-    let tmp = dir.join("index.json.tmp");
     let text = serde_json::to_string_pretty(entries).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, text).map_err(|e| format!("写入整理记录失败：{e}"))?;
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| format!("更新整理记录失败：{e}"))?;
-    }
-    std::fs::rename(&tmp, &path).map_err(|e| format!("保存整理记录失败：{e}"))?;
-    Ok(())
+    crate::atomic::write(&index_path(), text.as_bytes()).map_err(|e| format!("保存整理记录失败：{e}"))
 }
 
 fn write_snap(id: &str, snap: &SavedSnapshot) -> Result<(), String> {
-    let path = snap_path(id);
     let text = serde_json::to_string(snap).map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| format!("写入整理快照失败：{e}"))?;
-    Ok(())
+    crate::atomic::write(&snap_path(id), text.as_bytes()).map_err(|e| format!("写入整理快照失败：{e}"))
 }
 
 fn read_snap(id: &str) -> Result<SavedSnapshot, String> {
@@ -99,11 +88,16 @@ pub fn add(snap: &SavedSnapshot, moved: usize) -> Result<HistoryEntry, String> {
         moved,
     };
     entries.push(entry.clone());
+    let mut trimmed: Vec<String> = Vec::new();
     while entries.len() > MAX_ENTRIES {
         let old = entries.remove(0);
-        drop_entry(&old.id);
+        trimmed.push(old.id);
     }
     write_index(&entries)?;
+    // 索引更新成功后再清旧快照：即便中途失败也不会留下指向空文件的记录
+    for old in trimmed {
+        drop_entry(&old);
+    }
     Ok(entry)
 }
 
@@ -113,7 +107,24 @@ pub fn list() -> Vec<HistoryEntry> {
     entries
 }
 
-/// 还原到某条整理之前。该条及其之后的记录都会作废（时间已经分叉）。
+/// 旧版快照没有 history_id 时，按位置内容从新到旧认领时间线里对应的那条记录。
+pub fn find_matching(snap: &SavedSnapshot) -> Option<String> {
+    let entries = read_index();
+    for entry in entries.into_iter().rev() {
+        if let Ok(saved) = read_snap(&entry.id) {
+            if saved.originally_auto == snap.originally_auto
+                && saved.grid == snap.grid
+                && saved.items == snap.items
+            {
+                return Some(entry.id);
+            }
+        }
+    }
+    None
+}
+
+/// 还原到某条整理之前。该条本身保留（可以再次“回到这里”，幂等），
+/// 比它更晚的记录作废（时间线在此分叉）。
 pub fn restore(id: &str) -> Result<usize, String> {
     let snap = read_snap(id)?;
     let restored = desktop_restore(&snap)?;
@@ -136,13 +147,21 @@ pub fn restore(id: &str) -> Result<usize, String> {
     Ok(restored)
 }
 
-/// 撤销最近一次整理：把对应记录从时间线移除。
-pub fn remove_last() {
-    let mut entries = read_index();
-    if let Some(last) = entries.pop() {
-        drop_entry(&last.id);
-        let _ = write_index(&entries);
+/// 按记录 id 移除一条历史（撤销时使用，只删当前快照对应的那条，不盲删“最后一条”）。
+/// 返回是否找到并移除。
+pub fn remove(id: &str) -> Result<bool, String> {
+    if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+        return Err("整理记录编号无效".into());
     }
+    let mut entries = read_index();
+    let before = entries.len();
+    entries.retain(|e| e.id != id);
+    if entries.len() == before {
+        return Ok(false);
+    }
+    write_index(&entries)?;
+    drop_entry(id);
+    Ok(true)
 }
 
 pub fn clear() -> Result<(), String> {

@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌序 · UI 评议与「青灯」主题方案</title>
+<style>
+:root{
+  --paper:#EFF1E7;--sheet:#FAFBF5;--ink:#15231B;--ink2:#5A6A5F;--ver:#BF3A1B;--ver-deep:#A53014;
+  --grid:#C8D3BC;--line:color-mix(in srgb,var(--ink) 13%,transparent);--line-soft:color-mix(in srgb,var(--ink) 8%,transparent);
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STZhongsong","SimSun",serif;
+  --sans:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --mono:"Cascadia Code","JetBrains Mono",Consolas,"Courier New",monospace;
+  --ease:cubic-bezier(.2,.75,.2,1);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.75;background-color:var(--paper);
+  background-image:radial-gradient(color-mix(in srgb,var(--ink) 11%,transparent) 1px,transparent 1.3px);background-size:18px 18px;-webkit-font-smoothing:antialiased}
+a{color:var(--ver);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--ver) 35%,transparent)}
+a:hover{color:var(--ver-deep);border-bottom-color:var(--ver-deep)}
+.wrap{max-width:1100px;margin:0 auto;padding:44px 36px 96px}
+::selection{background:color-mix(in srgb,var(--ver) 24%,transparent)}
+
+/* 封面 */
+.hero{position:relative;background:var(--sheet);border:1px solid var(--line);border-radius:18px;padding:44px 48px 38px;overflow:hidden;
+  box-shadow:0 30px 60px -46px rgba(21,35,27,.55),0 2px 0 rgba(255,255,255,.7) inset}
+.hero::before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line-soft) 1px,transparent 1px),linear-gradient(90deg,var(--line-soft) 1px,transparent 1px);background-size:28px 28px;opacity:.55;pointer-events:none}
+.hero>*{position:relative}
+.brandline{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink2);letter-spacing:.06em}
+.brandline svg{width:20px;height:20px;color:var(--ink)}
+.brandline b{font-family:var(--serif);font-size:16px;letter-spacing:.16em;color:var(--ink);font-weight:600}
+.hero h1{font-family:var(--serif);font-weight:600;font-size:40px;line-height:1.32;letter-spacing:.02em;margin:26px 0 10px;max-width:760px}
+.hero h1 em{font-style:normal;color:var(--ver)}
+.hero-sub{margin:0;max-width:680px;font-size:14px;line-height:1.85;color:var(--ink2)}
+.meta-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--paper);font-size:12px;color:var(--ink2);line-height:1}
+.chip b{color:var(--ink);font-weight:500}
+.chip.is-ver{border-color:color-mix(in srgb,var(--ver) 38%,transparent);background:color-mix(in srgb,var(--ver) 8%,var(--sheet));color:var(--ver-deep)}
+.chip.is-ver b{color:var(--ver-deep)}
+.seal{position:absolute;right:46px;top:44px;width:74px;height:74px;border:2px solid var(--ver);outline:1px solid var(--ver);outline-offset:3px;border-radius:10px;
+  display:grid;place-items:center;text-align:center;color:var(--ver);font-family:var(--serif);font-weight:600;font-size:19px;line-height:1.15;letter-spacing:.06em;
+  transform:rotate(-7deg);opacity:.9;background:color-mix(in srgb,var(--paper) 55%,transparent)}
+.hero-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:30px}
+.hero-pair figure{margin:0}
+.hero-pair img{width:100%;display:block;border-radius:12px;border:1px solid var(--line);box-shadow:0 18px 36px -26px rgba(21,35,27,.55)}
+.hero-pair figcaption{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:12px;color:var(--ink2)}
+.hero-pair .dot{width:10px;height:10px;border-radius:3px;flex:none;border:1px solid var(--line)}
+.hero-pair .dot.l{background:#EFF1E7}.hero-pair .dot.d{background:#0F1613;border-color:#33413A}
+
+/* 目录 */
+.toc{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:22px}
+.toc a{display:flex;flex-direction:column;gap:2px;padding:12px 14px 11px;border:1px solid var(--line);border-radius:12px;background:var(--sheet);color:var(--ink);border-bottom:1px solid var(--line);transition:border-color .16s,transform .16s}
+.toc a:hover{border-color:var(--ver);transform:translateY(-1px)}
+.toc a i{font-style:normal;font-family:var(--serif);font-size:12px;color:var(--ver);letter-spacing:.1em}
+.toc a b{font-size:13.5px;font-weight:500}
+.toc a span{font-size:12px;color:var(--ink2);line-height:1.5}
+
+/* 章节 */
+section{margin-top:50px}
+.sec-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:16px}
+.sec-no{flex:none;font-family:var(--serif);font-size:13px;font-weight:600;color:var(--ver);letter-spacing:.12em;padding-top:11px;width:30px}
+.sec-head h2{font-family:var(--serif);font-weight:600;font-size:27px;line-height:1.35;margin:0;letter-spacing:.02em}
+.sec-head p{margin:5px 0 0;font-size:13px;color:var(--ink2);line-height:1.75;max-width:760px}
+.card{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:24px 26px;box-shadow:0 16px 36px -34px rgba(21,35,27,.5)}
+.card+.card{margin-top:14px}
+.card h3{font-family:var(--serif);font-size:17px;font-weight:600;line-height:1.45;margin:0 0 10px;letter-spacing:.02em;display:flex;align-items:center;gap:8px}
+.card h3::before{content:"";width:5px;height:5px;border-radius:1.5px;background:var(--ver);flex:none}
+.card p{margin:0 0 8px;font-size:13.5px;line-height:1.85}
+.card p:last-child{margin-bottom:0}
+.muted{color:var(--ink2)}
+.small{font-size:12px;line-height:1.7;color:var(--ink2)}
+.num{font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+ul.tight{margin:6px 0 0;padding-left:18px;font-size:13.5px;line-height:1.85}
+ul.tight li{margin-bottom:4px}
+ul.tight li::marker{color:var(--ver)}
+ul.tight b{font-weight:600}
+.callout{border-left:2px solid var(--ver);background:color-mix(in srgb,var(--ver) 5%,var(--sheet));border-radius:0 10px 10px 0;padding:12px 16px;font-size:13px;line-height:1.8}
+.callout b{font-weight:600}
+
+/* 评分 */
+.score-board{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.score{background:var(--sheet);border:1px solid var(--line);border-radius:13px;padding:14px 16px 12px}
+.score .k{font-size:12px;color:var(--ink2);line-height:1.4}
+.score .v{font-family:var(--serif);font-size:27px;font-weight:600;line-height:1.25;margin:2px 0 0}
+.score .v small{font-family:var(--sans);font-size:11.5px;font-weight:400;color:var(--ink2);margin-left:2px}
+.score .bar{height:5px;border-radius:99px;background:color-mix(in srgb,var(--ink) 9%,transparent);margin-top:8px;overflow:hidden}
+.score .bar i{display:block;height:100%;background:var(--ver);border-radius:99px}
+.score .bar i.soft{background:color-mix(in srgb,var(--ver) 55%,var(--ink-2))}
+.tbl{width:100%;border-collapse:collapse;font-size:13px;line-height:1.65}
+.tbl th{font-size:11.5px;font-weight:500;color:var(--ink2);text-align:left;letter-spacing:.04em;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .r{text-align:right;font-variant-numeric:tabular-nums}
+.tbl td b{font-weight:600}
+.tbl tr.is-hi td{background:color-mix(in srgb,var(--ver) 4%,transparent)}
+.sev{display:inline-flex;align-items:center;justify-content:center;height:20px;padding:0 7px;border-radius:5px;font-size:11px;font-weight:600;letter-spacing:.03em;white-space:nowrap;line-height:1}
+.sev.p0{background:var(--ver);color:#FFF8F3}
+.sev.p1{background:color-mix(in srgb,var(--ver) 14%,var(--sheet));color:var(--ver-deep);border:1px solid color-mix(in srgb,var(--ver) 32%,transparent)}
+.sev.p2{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink2);border:1px solid var(--line)}
+.sev.ok{background:color-mix(in srgb,var(--r-note,#6B8572) 14%,var(--sheet));color:#3F6D50;border:1px solid color-mix(in srgb,#3F6D50 28%,transparent)}
+
+/* 图片 */
+.fig{margin:0}
+.fig img{width:100%;display:block;border-radius:12px;border:1px solid var(--line);box-shadow:0 22px 44px -34px rgba(21,35,27,.6);background:#fff}
+.fig figcaption{margin-top:9px;font-size:12px;line-height:1.65;color:var(--ink2)}
+.fig figcaption b{color:var(--ink);font-weight:500}
+.fig-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.fig-row-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+
+/* 色板 */
+.sw{display:inline-block;width:16px;height:16px;border-radius:5px;vertical-align:-3px;border:1px solid rgba(21,35,27,.18);flex:none}
+.sw.lg{width:30px;height:30px;border-radius:8px;vertical-align:middle}
+.pal{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.pal-item{display:flex;align-items:center;gap:9px;padding:7px 11px 7px 8px;border:1px solid var(--line);border-radius:10px;background:var(--paper);min-width:150px}
+.pal-item .tx{display:flex;flex-direction:column;line-height:1.35}
+.pal-item .tx b{font-size:12px;font-weight:500}
+.pal-item .tx code{font-family:var(--mono);font-size:10.5px;color:var(--ink2)}
+.var{font-family:var(--mono);font-size:11.5px;color:var(--ver-deep);background:color-mix(in srgb,var(--ver) 7%,transparent);padding:1px 5px;border-radius:4px;white-space:nowrap}
+
+/* 代码 */
+pre.code{margin:10px 0 0;background:#15231B;color:#E9E6D6;border-radius:11px;padding:14px 16px;overflow-x:auto;font-family:var(--mono);font-size:12px;line-height:1.75;border:1px solid #0C1511}
+pre.code .c{color:#8DA092}
+pre.code .k{color:#F0895F}
+pre.code .s{color:#C9B37C}
+
+/* 主题菜单样张 */
+.specimen{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.specimen .ph{border-radius:12px;border:1px solid var(--line);padding:20px;display:flex;flex-direction:column;gap:12px;min-height:210px}
+.specimen .ph.light{background:#EFF1E7}
+.specimen .ph.dark{background:#0F1613;border-color:#33413A}
+.ph .bar{display:flex;align-items:center;gap:8px}
+.ph .bar .tbtn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:12.5px;line-height:1;border:1px solid}
+.ph.light .tbtn{background:#FAFBF5;color:#15231B;border-color:#D5DBD0}
+.ph.dark .tbtn{background:#17211D;color:#EAE7D6;border-color:#33413A}
+.ph .bar .lbl{font-size:12px;margin-left:2px}
+.ph.light .lbl{color:#5A6A5F}.ph.dark .lbl{color:#A3B0A4}
+.pop-mini{margin-left:auto;width:236px;border-radius:12px;padding:6px;border:1px solid;filter:drop-shadow(0 16px 18px rgba(0,0,0,.16))}
+.ph.light .pop-mini{background:#FAFBF5;border-color:#D5DBD0;color:#15231B}
+.ph.dark .pop-mini{background:#17211D;border-color:#33413A;color:#EAE7D6}
+.pm-head{padding:4px 9px 0;font-family:var(--serif);font-weight:600;font-size:12px;letter-spacing:.08em}
+.pm-sub{padding:0 9px 5px;font-size:10.5px;opacity:.65}
+.pm-opt{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px}
+.ph.light .pm-opt.on{background:#EFF1E7;box-shadow:inset 0 0 0 1.4px #BF3A1B}
+.ph.dark .pm-opt.on{background:#0F1613;box-shadow:inset 0 0 0 1.4px #E26844}
+.pm-sw{width:28px;height:22px;border-radius:6px;flex:none;border:1px solid rgba(128,128,128,.3);position:relative;overflow:hidden}
+.pm-sw.pine{background:#EFF1E7}.pm-sw.pine::after{content:"";position:absolute;right:4px;bottom:3px;width:11px;height:13px;border-radius:2px;background:#FAFBF5;border:1px solid rgba(21,35,27,.2)}
+.pm-sw.lamp{background:#0F1613}.pm-sw.lamp::after{content:"";position:absolute;right:4px;bottom:3px;width:11px;height:13px;border-radius:2px;background:#1B2723;border:1px solid rgba(234,231,214,.25)}
+.pm-sw.auto{background:linear-gradient(135deg,#EFF1E7 0 50%,#0F1613 50% 100%)}
+.pm-tx{flex:1;min-width:0;line-height:1.3}
+.pm-tx b{display:block;font-size:12px;font-weight:500}
+.pm-tx small{display:block;font-size:10px;opacity:.62}
+.pm-tick{color:#BF3A1B;font-size:12px;font-weight:700}
+.ph.dark .pm-tick{color:#E26844}
+.pm-foot{margin:4px 4px 2px;padding:6px 5px 2px;border-top:1px solid rgba(128,128,128,.25);font-size:10px;line-height:1.5;opacity:.66}
+
+/* 流程 */
+.flow{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px;counter-reset:f}
+.flow .step{position:relative;padding:11px 11px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:11.5px;line-height:1.6}
+.flow .step b{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;margin-bottom:3px}
+.flow .step b i{font-style:normal;width:16px;height:16px;border-radius:4px;background:var(--ink);color:#F6F7F0;font-size:10px;display:grid;place-items:center;font-family:var(--serif);flex:none}
+.flow .step span{color:var(--ink2)}
+
+/* 路线图 */
+.road{display:flex;flex-direction:column;gap:12px}
+.road-item{display:grid;grid-template-columns:116px 1fr;gap:18px;background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.road-tag{display:flex;flex-direction:column;gap:5px}
+.road-tag b{font-family:var(--serif);font-size:21px;line-height:1.1;color:var(--ver)}
+.road-tag span{font-size:12px;color:var(--ink2);line-height:1.55}
+.road-body h3{font-family:var(--serif);font-size:16px;font-weight:600;margin:0 0 8px;line-height:1.45}
+.road-body ul{margin:0;padding-left:17px;font-size:13px;line-height:1.8}
+.road-body li{margin-bottom:4px}
+.road-body li::marker{color:var(--ver)}
+.road-body code,.inline-code{font-family:var(--mono);font-size:11.5px;background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:4px}
+.road-body em{font-style:normal;font-weight:600;color:var(--ver-deep)}
+
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 20px;border-radius:12px;background:var(--ver);color:#FFF8F3;font-size:13.5px;font-weight:500;border:0;box-shadow:0 12px 22px -14px rgba(191,58,27,.7);transition:background .16s}
+.btn:hover{background:var(--ver-deep);color:#FFF8F3}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);box-shadow:none}
+.btn.ghost:hover{border-color:var(--ink);color:var(--ink);background:var(--sheet)}
+.btn small{font-weight:400;opacity:.8;font-size:11.5px}
+.foot{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2);letter-spacing:.03em}
+
+@media (max-width:900px){
+  .wrap{padding:24px 18px 70px}
+  .hero{padding:30px 24px 26px}
+  .hero h1{font-size:30px}
+  .seal{right:22px;top:24px;width:58px;height:58px;font-size:15px}
+  .toc{grid-template-columns:1fr 1fr}
+  .score-board{grid-template-columns:1fr 1fr}
+  .hero-pair,.grid2,.specimen,.fig-row,.fig-row-3{grid-template-columns:1fr}
+  .grid3{grid-template-columns:1fr}
+  .flow{grid-template-columns:1fr 1fr}
+  .road-item{grid-template-columns:1fr;gap:8px}
+  .tbl-wrap{overflow-x:auto}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ══════════════ 封面 ══════════════ -->
+<header class="hero">
+  <div class="seal" aria-hidden="true">UI<br>评议</div>
+  <div class="brandline">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+      <rect x="3" y="4" width="16" height="2.6" rx="1.3" fill="currentColor"/>
+      <rect x="3" y="10.4" width="11.5" height="2.6" rx="1.3" fill="currentColor"/>
+      <rect x="3" y="16.8" width="6.5" height="2.6" rx="1.3" fill="currentColor"/>
+      <circle cx="19" cy="18.1" r="2.8" fill="#BF3A1B"/>
+    </svg>
+    <b>桌序</b><span>DeskSort · 设计评议与方案</span>
+  </div>
+  <h1>UI 评议与<em>「青灯」</em>主题方案</h1>
+  <p class="hero-sub">基于 v0.1.6 实装界面的逐项走查：先指出当前最影响观感与可读性的具体问题，再给出第二套主题「青灯」的完整色板、主题切换功能设计与分阶段优化路线。文末附<strong>可交互原型</strong>——在真实界面上点一下，就能看到两套纸色的切换。</p>
+  <div class="meta-row">
+    <span class="chip">评议对象 <b>桌序 v0.1.6</b></span>
+    <span class="chip">日期 <b>2026-12-17</b></span>
+    <span class="chip">综合评分 <b>8.2 / 10</b></span>
+    <span class="chip is-ver">建议版本 <b>v0.1.7（主题）→ v0.1.8（优化）</b></span>
+  </div>
+
+  <div class="hero-pair">
+    <figure>
+      <img src="out/t_light_01_default.png" alt="松烟主题默认界面">
+      <figcaption><span class="dot l"></span><b>松烟 · 现状</b>　浅色稿纸，墨字朱砂，364px 规则栏 + 预览区。</figcaption>
+    </figure>
+    <figure>
+      <img src="out/t_lamp_01_default.png" alt="青灯主题默认界面（原型）">
+      <figcaption><span class="dot d"></span><b>青灯 · 新主题（原型）</b>　同一张书桌熄灯后的样子，结构与规则完全不变。</figcaption>
+    </figure>
+  </div>
+</header>
+
+<nav class="toc" aria-label="目录">
+  <a href="#review"><i>01</i><b>UI 评议</b><span>评分、亮点与 7 个具体问题</span></a>
+  <a href="#theme"><i>02</i><b>「青灯」主题</b><span>概念、色板、对比度与材质细节</span></a>
+  <a href="#switch"><i>03</i><b>主题切换设计</b><span>入口、菜单、交互、持久化与无闪烁</span></a>
+  <a href="#plan"><i>04</i><b>优化方案</b><span>P0 / P1 / P2 路线与验收清单</span></a>
+</nav>
+
+<!-- ══════════════ 01 评议 ══════════════ -->
+<section id="review">
+  <div class="sec-head">
+    <div class="sec-no">01</div>
+    <div>
+      <h2>UI 评议：气质已立，欠的是「可读性」与「可扩展」</h2>
+      <p>评议方法：通读 <span class="inline-code">app/index.html</span>（555 行）与 <span class="inline-code">app/app.js</span>（1805 行），在 1462×834 视口下对默认界面做 DOM 实测，核算 10 组配色对比度；所有结论都可在原型或现有代码中复现。</p>
+    </div>
+  </div>
+
+  <div class="score-board">
+    <div class="score"><div class="k">设计语言与气质</div><div class="v">9.2<small>/10</small></div><div class="bar"><i style="width:92%"></i></div></div>
+    <div class="score"><div class="k">视觉完成度</div><div class="v">8.6<small>/10</small></div><div class="bar"><i style="width:86%"></i></div></div>
+    <div class="score"><div class="k">信息层级</div><div class="v">8.0<small>/10</small></div><div class="bar"><i style="width:80%"></i></div></div>
+    <div class="score"><div class="k">可读性（含缩放预览）</div><div class="v">7.2<small>/10</small></div><div class="bar"><i class="soft" style="width:72%"></i></div></div>
+    <div class="score"><div class="k">交互与状态反馈</div><div class="v">8.5<small>/10</small></div><div class="bar"><i style="width:85%"></i></div></div>
+    <div class="score"><div class="k">一致性与细节</div><div class="v">8.4<small>/10</small></div><div class="bar"><i style="width:84%"></i></div></div>
+    <div class="score"><div class="k">可访问性</div><div class="v">7.8<small>/10</small></div><div class="bar"><i class="soft" style="width:78%"></i></div></div>
+    <div class="score"><div class="k">主题 / 扩展准备度</div><div class="v">6.0<small>/10</small></div><div class="bar"><i class="soft" style="width:60%"></i></div></div>
+  </div>
+  <p class="small" style="margin:0 0 16px 2px">综合 <b style="color:var(--ink)">8.2 / 10</b>：一套有作者性的界面，不需要重做；需要的是把「模板化最重的两处」——预览可读性、颜色 token 化——补齐，再顺势接入主题。</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>值得保留的亮点</h3>
+      <ul class="tight">
+        <li><b>主题叙事统一且不撞脸。</b>方格稿纸、松烟墨、朱砂印章构成一套完整隐喻，从「先放什么，你说了算」到「已整理」印章都在同一语境里。</li>
+        <li><b>四点联动的颜色记忆。</b>左栏规则图标、预览色带、区域标签、右侧图例共用 <span class="inline-code">--r-*</span> 语义色，悬停任一处都会同步高亮。</li>
+        <li><b>所见即所得做得诚实。</b>预览按真实桌面网格等比绘制，支持「整理前 / 整理后」对照与落位后印章反馈。</li>
+        <li><b>可访问性基础扎实。</b>主文字对比度 14.29、次要文字 5.51、朱砂 4.80、CTA 文字 5.21，均过 AA；有 <span class="inline-code">aria-live</span>、<span class="inline-code">focus-visible</span> 与 <span class="inline-code">prefers-reduced-motion</span>。</li>
+        <li><b>左栏信息密度克制。</b>规则名 + 一句说明 + 数量，展开才露出细分顺序与组内排法，主次分得清。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>一句话结论</h3>
+      <p>界面完成度已到「可直接交付」的水平，但有两类债在拖后腿：</p>
+      <ul class="tight">
+        <li><b>颜色没有完全 token 化。</b><span class="inline-code">index.html</span> 内有 <b>20 处</b>写死的颜色（#F6F7F0 ×7、#FFF8F3 ×2、#FFF6F0 ×2、#BF3A1B ×2、rgba(21,35,27,·) ×3、#E8EDDF 等），<span class="inline-code">app.js</span> 还有 1 处回退色；同时 <span class="inline-code">RULE_COLOR</span> 在加载时只读一次——直接加深色主题会出现白块、浅字和色带不换色。</li>
+        <li><b>预览默认「适应」把 35 个图标压成一条窄带。</b>实测桌面块只占预览区的 <b>20.3%</b> 宽度，两侧各空 <b>333px</b>，图标瓦片 27px、标签 10.06px，<b>11 / 35</b> 个名称被截断——「一眼看全」做到了，「看得清」没有。</li>
+      </ul>
+      <div class="callout" style="margin-top:12px">本次方案把<strong>主题切换</strong>作为 P0 与 token 化一起做掉；预览可读性与微字号放进 P1，属于下一轮收益最大的体验投资。</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px;padding-top:20px">
+    <h3 style="margin-bottom:6px">逐项问题清单</h3>
+    <p class="small" style="margin-bottom:10px">P0 = 与主题一起必须解决；P1 = 直接影响体验、建议下一版做；P2 = 精修项。</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th style="width:42px">编号</th><th style="width:54px">级别</th><th style="width:180px">位置 / 现象</th><th>依据与影响</th><th style="width:36%">具体改法</th></tr></thead>
+        <tbody>
+          <tr class="is-hi">
+            <td><b>U1</b></td><td><span class="sev p1">P1</span></td>
+            <td><b>预览默认「适应」过小</b><br><span class="small">预览区 · 整理后</span></td>
+            <td>1462×834 下 surface 为 836×670，桌面块 170×622（<b>占宽 20.3%</b>，左右各空 333px）；瓦片 27px、标签 10.06px，11/35 个标签被截断，「项目百…」「年度总…」这类缩写失去辨识度。</td>
+            <td>设「可读下限」：首次进入时若适应比例会把标签压到 11px 以下，自动改用「放大」（可滚动看全貌）并给一行说明；「全览」模式下标签低于 10px 时隐藏文字、悬停显示全名气泡。</td>
+          </tr>
+          <tr class="is-hi">
+            <td><b>U2</b></td><td><span class="sev p0">P0</span></td>
+            <td><b>分类色作小字不达 AA</b><br><span class="small">展开规则 · <span class="inline-code">.sub-headline</span></span></td>
+            <td>当前公式 <span class="inline-code">color-mix(var(--rc) 78%, var(--ink-2))</span>，浅色下 10 个分类里有 <b>7 个低于 4.5:1</b>：文件夹 3.88、其他 4.03、文档 4.13、笔记 4.17、数据 4.25、系统 4.36、软件 4.44。字号仅 11.5px，雪上加霜。</td>
+            <td>公式改为 <span class="inline-code">color-mix(in srgb, var(--rc) 60%, var(--ink))</span>，实测最小值升到 <b>6.36</b>（松烟）/ <b>8.56</b>（青灯），色相仍在；字号提到 12px。</td>
+          </tr>
+          <tr>
+            <td><b>U3</b></td><td><span class="sev p0">P0</span></td>
+            <td><b>颜色写死 + 分类色缓存</b><br><span class="small">index.html 20 处 / app.js 缓存</span></td>
+            <td>深色下 <span class="inline-code">#F6F7F0</span> 这类「墨底浅字」会变成白底白字；<span class="inline-code">RULE_COLOR</span> 只在加载时 <span class="inline-code">getComputedStyle</span> 读一次，切主题后左栏、色带、图例仍是旧色。</td>
+            <td>引入 <span class="inline-code">--on-ink / --on-ver / --surface / --mask / --shade-rgb</span> 等语义变量替换全部硬编码；监听主题事件后重新读取 <span class="inline-code">RULE_COLOR</span> 并重绘（详见 02、03 章）。</td>
+          </tr>
+          <tr>
+            <td><b>U4</b></td><td><span class="sev p1">P1</span></td>
+            <td><b>微字号偏多</b><br><span class="small">图例说明、页脚、日期签</span></td>
+            <td>实测：<span class="inline-code">.legend-hint</span> / <span class="inline-code">.legend-foot</span> / <span class="inline-code">.about-foot</span> 11px，<span class="inline-code">.sub-headline</span> / <span class="inline-code">.history-label</span> 11.5px，标签 <span class="inline-code">.zone-chip</span> 仅 9.23px；汉字在 1× 屏上小于 11px 明显发虚。</td>
+            <td>说明性文字统一下限 12px；需要更弱的层级用颜色（ink-2）而不是不断缩字号；<span class="inline-code">.zone-chip</span> 设最小 10px，再小则只保留色点。</td>
+          </tr>
+          <tr>
+            <td><b>U5</b></td><td><span class="sev p1">P1</span></td>
+            <td><b>图钉发现性与点击区</b><br><span class="small">预览图标右上角</span></td>
+            <td>图钉只在悬停时出现，热区 17×17px，低于指针目标 24×24 的常用下限；首次使用者很难知道「悬停可固定」。</td>
+            <td>视觉保持 17px，用 <span class="inline-code">.pin::before{inset:-4px}</span> 把可点区域扩到 25×25；首次进入整理后视图时给一次性轻提示；固定后用实心朱砂章 + 虚线框维持双重编码。</td>
+          </tr>
+          <tr>
+            <td><b>U6</b></td><td><span class="sev p1">P1</span></td>
+            <td><b>标题栏右侧待成组</b><br><span class="small">主题入口加入后</span></td>
+            <td>右侧目前是「关于 + 窗口按钮」，加入主题后若继续堆文字按钮会显得散；且窗控是系统级操作，设置级操作应与它区分。</td>
+            <td>固定为 <b>[主题：松烟 ⌄] [关于] │ [— □ ×]</b> 三组：主题做成带当前主题名的小胶囊，关于保留图标+文字，与窗控之间留 6px 并加一条 1px 竖分隔；窄屏隐藏「关于」文字。</td>
+          </tr>
+          <tr>
+            <td><b>U7</b></td><td><span class="sev p2">P2</span></td>
+            <td><b>完成态 CTA 反客为主</b><br><span class="small">落位后右下角</span></td>
+            <td>整理后 <span class="inline-code">.cta.is-done</span> 变成整块墨色反白按钮；在青灯主题下是一块很亮的米白块，视觉权重比「撤销整理」还高，抢走注意力。</td>
+            <td>完成态改为低权重的描边胶囊「✓ 已整理」+ 一行状态，把「撤销整理」的相对权重提上来；颜色只做状态提示，不再做大面积反色。</td>
+          </tr>
+          <tr>
+            <td><b>U8</b></td><td><span class="sev p2">P2</span></td>
+            <td><b>弹层背景与色弱编码</b><br><span class="small">关于弹层 / 分类色</span></td>
+            <td>关于弹层打开时底层仍可被 Tab 命中；10 个分类色亮度接近（尤其 other / sys / note），色弱用户主要靠文字。</td>
+            <td>打开关于时给 <span class="inline-code">#app</span> 加 <span class="inline-code">inert</span>；规则行展开/悬停时加 3px <span class="inline-code">--rc</span> 左侧色条与图标形状呼应，颜色不做唯一线索。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small" style="margin-top:12px">实测口径：无头 Chrome 1462×834、设备像素比 1、演示数据 35 个图标。真机图标 PNG 在深色瓦片上的观感见 02 章「风险与走查点」。</p>
+  </div>
+</section>
+
+<!-- ══════════════ 02 主题 ══════════════ -->
+<section id="theme">
+  <div class="sec-head">
+    <div class="sec-no">02</div>
+    <div>
+      <h2>新主题「青灯」：同一张书桌，熄灯之后</h2>
+      <p>命名取自「青灯黄卷」——夜读时只留一盏灯。它不是把松烟反相，而是把同一套材料放到夜色里重新调过：纸变成墨绿近黑，字变成暖米白而不是纯白，朱砂提亮一档，继续做整幅画面里唯一的强调色。</p>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>设计原则</h3>
+      <ul class="tight">
+        <li><b>不用纯黑、不用纯白。</b>纸底取松烟墨的绿调压到 <span class="inline-code">#0F1613</span>，文字取宣纸暖白 <span class="inline-code">#EAE7D6</span>，降低暗底眩光与长时间阅读的辉光感。</li>
+        <li><b>层次靠「抬起来」。</b>纸底最暗，卡片 / 图例 / 弹层用更亮一档的 <span class="inline-code">#17211D</span>，预览面板沉到 <span class="inline-code">#0A100E</span>；图标瓦片再抬到 <span class="inline-code">#1F2B25</span>，暗色图标也有落脚的边界。</li>
+        <li><b>朱砂提亮，但只做一件事。</b><span class="inline-code">#E26844</span> 只用于主操作、选中、焦点、印章；CTA 用深墨字 <span class="inline-code">#1A0D08</span> 压在朱砂上（5.70:1），像朱印上的阴文，比白字更稳（白字仅 3.17:1，不达标）。</li>
+        <li><b>分类色整体提亮、降饱和。</b>10 个 <span class="inline-code">--r-*</span> 在深底上的原始对比度 6.18–8.04，全部 ≥ 4.5；不再用浅色主题的中间调直接上暗底。</li>
+        <li><b>阴影换黑，光感靠描边。</b>深色下用墨色做阴影会发灰发光，统一改为纯黑透明阴影 + 1px 浅描边。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>核心色板（松烟 ↔ 青灯）</h3>
+      <div class="pal">
+        <div class="pal-item"><span class="sw lg" style="background:#EFF1E7"></span><span class="tx"><b>--paper · 松烟</b><code>#EFF1E7</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#0F1613"></span><span class="tx"><b>--paper · 青灯</b><code>#0F1613</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#FAFBF5"></span><span class="tx"><b>--sheet · 松烟</b><code>#FAFBF5</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#17211D"></span><span class="tx"><b>--sheet · 青灯</b><code>#17211D</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#15231B"></span><span class="tx"><b>--ink · 松烟</b><code>#15231B</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#EAE7D6"></span><span class="tx"><b>--ink · 青灯</b><code>#EAE7D6</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#BF3A1B"></span><span class="tx"><b>--ver · 松烟</b><code>#BF3A1B</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#E26844"></span><span class="tx"><b>--ver · 青灯</b><code>#E26844</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#5A6A5F"></span><span class="tx"><b>--ink-2 · 松烟</b><code>#5A6A5F</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#A3B0A4"></span><span class="tx"><b>--ink-2 · 青灯</b><code>#A3B0A4</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#E8EDDF"></span><span class="tx"><b>--surface · 松烟</b><code>#E8EDDF</code></span></div>
+        <div class="pal-item"><span class="sw lg" style="background:#0A100E"></span><span class="tx"><b>--surface · 青灯</b><code>#0A100E</code></span></div>
+      </div>
+      <h3 style="margin-top:18px">对比度复核（WCAG 2.1）</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>文字 / 底色</th><th class="r">松烟</th><th class="r">青灯</th><th>标准线</th></tr></thead>
+          <tbody>
+            <tr><td>正文 <span class="var">ink</span> / 纸底</td><td class="r">14.29</td><td class="r"><b>14.77</b></td><td><span class="sev ok">AA</span></td></tr>
+            <tr><td>次要 <span class="var">ink-2</span> / 卡片</td><td class="r">5.51</td><td class="r"><b>7.32</b></td><td><span class="sev ok">AA</span></td></tr>
+            <tr><td>朱砂 <span class="var">ver</span> / 纸底</td><td class="r">4.80</td><td class="r"><b>5.50</b></td><td><span class="sev ok">AA</span></td></tr>
+            <tr><td>朱砂 <span class="var">ver</span> / 卡片</td><td class="r">5.26</td><td class="r"><b>4.95</b></td><td><span class="sev ok">AA</span></td></tr>
+            <tr><td>墨底字 <span class="var">on-ink</span> / <span class="var">ink</span></td><td class="r">15.12</td><td class="r"><b>14.65</b></td><td><span class="sev ok">AA</span></td></tr>
+            <tr><td>朱砂按钮字 <span class="var">on-ver</span> / <span class="var">ver</span></td><td class="r">5.21</td><td class="r"><b>5.70</b></td><td><span class="sev ok">AA</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>语义 token 对照表</h3>
+    <p class="small" style="margin-bottom:8px">浅色值为现状；青灯列即 <span class="inline-code">html[data-theme="lamp"]</span> 的覆盖值。新增 token 用于替换全部写死颜色。</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th style="width:150px">Token</th><th>用途</th><th style="width:150px">松烟（浅）</th><th style="width:150px">青灯（深）</th></tr></thead>
+        <tbody>
+          <tr><td><span class="var">--paper</span></td><td>页面 / 纸底、正文背景</td><td><span class="sw" style="background:#EFF1E7"></span> #EFF1E7</td><td><span class="sw" style="background:#0F1613"></span> #0F1613</td></tr>
+          <tr><td><span class="var">--sheet</span></td><td>卡片、图例、历史行、弹层</td><td><span class="sw" style="background:#FAFBF5"></span> #FAFBF5</td><td><span class="sw" style="background:#17211D"></span> #17211D</td></tr>
+          <tr><td><span class="var">--ink</span></td><td>主文字、墨色填充、滑轨</td><td><span class="sw" style="background:#15231B"></span> #15231B</td><td><span class="sw" style="background:#EAE7D6"></span> #EAE7D6</td></tr>
+          <tr><td><span class="var">--ink-2</span></td><td>次要文字、图标默认色</td><td><span class="sw" style="background:#5A6A5F"></span> #5A6A5F</td><td><span class="sw" style="background:#A3B0A4"></span> #A3B0A4</td></tr>
+          <tr><td><span class="var">--grid</span></td><td>格线、交替色带</td><td><span class="sw" style="background:#C8D3BC"></span> #C8D3BC</td><td><span class="sw" style="background:#35443B"></span> #35443B</td></tr>
+          <tr><td><span class="var">--ver</span> / <span class="var">--ver-deep</span></td><td>主操作、焦点、印章 / 悬停</td><td><span class="sw" style="background:#BF3A1B"></span> #BF3A1B / #A53014</td><td><span class="sw" style="background:#E26844"></span> #E26844 / #F07E5B</td></tr>
+          <tr><td><span class="var">--on-ink</span> <span class="sev ok">新</span></td><td>墨色填充上的文字（选中胶囊、滑钮、已完成）</td><td><span class="sw" style="background:#F6F7F0"></span> #F6F7F0</td><td><span class="sw" style="background:#11170F"></span> #11170F</td></tr>
+          <tr><td><span class="var">--on-ver</span> <span class="sev ok">新</span></td><td>朱砂底上的文字 / 图标（CTA、图钉、关闭悬停）</td><td><span class="sw" style="background:#FFF8F3"></span> #FFF8F3</td><td><span class="sw" style="background:#1A0D08"></span> #1A0D08</td></tr>
+          <tr><td><span class="var">--surface</span> <span class="sev ok">新</span></td><td>预览画布的纸底</td><td><span class="sw" style="background:#E8EDDF"></span> #E8EDDF</td><td><span class="sw" style="background:#0A100E"></span> #0A100E</td></tr>
+          <tr><td><span class="var">--surface-sheen</span> <span class="sev ok">新</span></td><td>画布顶部内高光</td><td>rgba(255,255,255,.5)</td><td>rgba(255,255,255,.035)</td></tr>
+          <tr><td><span class="var">--shade-rgb</span> <span class="sev ok">新</span></td><td>所有投影的基色：<span class="inline-code">rgb(var(--shade-rgb) / .5)</span></td><td><span class="sw" style="background:#15231B"></span> 21 35 27</td><td><span class="sw" style="background:#000"></span> 0 0 0</td></tr>
+          <tr><td><span class="var">--mask</span> <span class="sev ok">新</span></td><td>关于弹层的遮罩</td><td>rgba(21,35,27,.34)</td><td>rgba(3,7,5,.66)</td></tr>
+          <tr><td><span class="var">--tile-bg</span> / <span class="var">--tile-line</span> <span class="sev ok">新</span></td><td>图标瓦片底色与描边（深色下抬高一层）</td><td>#FAFBF5 / ink 14%</td><td><span class="sw" style="background:#1F2B25"></span> #1F2B25 / ink 17%</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>分类色板：10 个 <span class="inline-code" style="font-family:var(--mono);font-size:12px">--r-*</span> 的暗色重调</h3>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th style="width:120px">分类</th><th>松烟</th><th>青灯</th><th class="r">青灯原始对比度（/卡片）</th><th>感受</th></tr></thead>
+        <tbody>
+          <tr><td>系统图标 sys</td><td><span class="sw" style="background:#6E7F73"></span> #6E7F73</td><td><span class="sw" style="background:#8FA89A"></span> #8FA89A</td><td class="r">6.48</td><td>青灰，沉稳</td></tr>
+          <tr><td>文件夹 folder</td><td><span class="sw" style="background:#B07B4F"></span> #B07B4F</td><td><span class="sw" style="background:#D39B6A"></span> #D39B6A</td><td class="r">6.81</td><td>灯下的木色</td></tr>
+          <tr><td>软件 app</td><td><span class="sw" style="background:#6C7A96"></span> #6C7A96</td><td><span class="sw" style="background:#8FA1CC"></span> #8FA1CC</td><td class="r">6.40</td><td>夜蓝</td></tr>
+          <tr><td>文档 doc</td><td><span class="sw" style="background:#9A7B52"></span> #9A7B52</td><td><span class="sw" style="background:#C7A46E"></span> #C7A46E</td><td class="r">7.05</td><td>旧纸黄</td></tr>
+          <tr><td>图片与音频 media</td><td><span class="sw" style="background:#7D6E8E"></span> #7D6E8E</td><td><span class="sw" style="background:#AE97C9"></span> #AE97C9</td><td class="r">6.35</td><td>暮紫</td></tr>
+          <tr><td>压缩包 pack</td><td><span class="sw" style="background:#8A6F63"></span> #8A6F63</td><td><span class="sw" style="background:#BC9689"></span> #BC9689</td><td class="r">6.18</td><td>陶土</td></tr>
+          <tr><td>其他 other</td><td><span class="sw" style="background:#7E8479"></span> #7E8479</td><td><span class="sw" style="background:#9AA59C"></span> #9AA59C</td><td class="r">6.48</td><td>灰绿</td></tr>
+          <tr><td>文本与笔记 note</td><td><span class="sw" style="background:#6B8572"></span> #6B8572</td><td><span class="sw" style="background:#8FB69C"></span> #8FB69C</td><td class="r">7.34</td><td>竹青</td></tr>
+          <tr><td>表格与数据 data</td><td><span class="sw" style="background:#8A7C5C"></span> #8A7C5C</td><td><span class="sw" style="background:#C9B37C"></span> #C9B37C</td><td class="r">8.04</td><td>麦色</td></tr>
+          <tr><td>自定义 custom</td><td><span class="sw" style="background:#8A6E7E"></span> #8A6E7E</td><td><span class="sw" style="background:#C696B3"></span> #C696B3</td><td class="r">6.62</td><td>胭脂</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small" style="margin-top:10px">浅色下这些颜色只作为色点 / 色带装饰可行，但作为 11.5px 小字时有 7 个低于 4.5（见 U2）；统一改用 60% 分类色 + 40% 墨的公式后，两套主题的最小值分别为 6.36 与 8.56。</p>
+  </div>
+
+  <div class="fig-row-3">
+    <figure class="fig"><img src="out/t_lamp_02_menu.png" alt="青灯主题下的主题菜单（打开态）"><figcaption><b>青灯 · 主题菜单</b>：弹层抬到 <span class="inline-code">--sheet</span>，遮住图例但保持清晰层级。</figcaption></figure>
+    <figure class="fig"><img src="out/t_lamp_05_rule_open.png" alt="青灯主题下展开规则"><figcaption><b>青灯 · 展开一条规则</b>：细分清单、分段控件、开关全部走同一组 token。</figcaption></figure>
+    <figure class="fig"><img src="out/t_lamp_06_about.png" alt="青灯主题下的关于弹层"><figcaption><b>青灯 · 关于</b>：弹层底为墨绿卡片，遮罩压到 66% 黑，标题区用纸底拉开层次。</figcaption></figure>
+  </div>
+  <div class="fig-row" style="margin-top:14px">
+    <figure class="fig"><img src="out/t_lamp_03_applied.png" alt="青灯主题下整理完成状态"><figcaption><b>青灯 · 整理完成</b>：朱砂印章、图钉章在深底上提亮；“已整理”按钮按现状反成亮块——这正是 U7 建议改掉的地方。</figcaption></figure>
+    <figure class="fig"><img src="out/t_lamp_04_history.png" alt="青灯主题下整理记录"><figcaption><b>青灯 · 整理记录</b>：日期签保持朱砂描边与旋转，和浅色主题是同一枚章。</figcaption></figure>
+  </div>
+
+  <div class="grid2" style="margin-top:14px">
+    <div class="card">
+      <h3>材质与细节（深色专属处理）</h3>
+      <ul class="tight">
+        <li><b>点阵底纹</b>从 12% 墨降到 10%（对深底是提亮），避免抢图标；预览面板比页面更暗一档，形成“凹进去的桌面”。</li>
+        <li><b>图标瓦片</b>抬到 <span class="inline-code">#1F2B25</span> 并加 17% 浅描边；固定图标瓦片再叠 12% 朱砂底与 58% 朱砂虚线框。</li>
+        <li><b>色带</b>继续由 <span class="inline-code">--rc</span> 20% 叠在卡片上，暗底会自动成为低饱和色块；<span class="inline-code">.desk-block</span> 卡片底由 68% 提到 78% 不透明度，边界更清楚。</li>
+        <li><b>原生控件</b>：<span class="inline-code">color-scheme: dark</span> 让滚动条、输入框光标等系统部件自动换暗色，避免一条白滚动条破功。</li>
+        <li><b>阴影</b>统一走 <span class="inline-code">--shade-rgb</span>；深色下投影为纯黑，CTA 的朱砂辉光单独压低到 55%。</li>
+        <li><b>文本光晕</b>：图标标签的 <span class="inline-code">text-shadow</span> 用卡片色，在深色下自然变成暗晕，亮字仍然清楚。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>风险与走查点</h3>
+      <ul class="tight">
+        <li><b>真实桌面图标 PNG 未在原型中覆盖。</b>演示数据是单色线性图标；真实图标（尤其深色 Logo）放在 <span class="inline-code">#1F2B25</span> 瓦片上对比可能不足。落地后用真实桌面截两套图走查；若个别图标发糊，给 <span class="inline-code">.tile img</span> 加极轻的暗投影或把瓦片提到 <span class="inline-code">#243029</span>。</li>
+        <li><b>不引入第三种强调色。</b>夜蓝、暮紫只存在于分类色里；按钮、选中、焦点继续只认朱砂，防止深色主题常见的“霓虹化”。</li>
+        <li><b>打印 / 高对比模式不在本期范围。</b>token 层做好后，后续加「高对比」只需再写一组 <span class="inline-code">html[data-theme="contrast"]</span>，无需再动结构。</li>
+      </ul>
+      <div class="callout" style="margin-top:12px">青灯不是「夜间模式滤镜」：它重选了纸、墨、朱砂三种材料在暗处的对应物，所以图钉、印章、日期签这些带叙事的小部件在深色下依然成立。</div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════ 03 切换 ══════════════ -->
+<section id="switch">
+  <div class="sec-head">
+    <div class="sec-no">03</div>
+    <div>
+      <h2>主题切换：一个胶囊入口、三种模式、首帧不闪</h2>
+      <p>入口放在标题栏右侧第一组，与「关于」并列、与窗口按钮分开；点开是三选一的卡片式菜单，每一项自带配色缩略图。切换即时生效、不刷新界面、不打断正在进行的整理预览。</p>
+    </div>
+  </div>
+
+  <div class="specimen" aria-label="主题菜单示意">
+    <div class="ph light">
+      <div class="bar">
+        <span class="tbtn">☀ 松烟 ⌄</span><span class="lbl">标题栏右侧</span>
+        <div class="pop-mini">
+          <div class="pm-head">外观主题</div><div class="pm-sub">两种纸色，同一张书桌。</div>
+          <div class="pm-opt"><span class="pm-sw pine"></span><span class="pm-tx"><b>松烟 <span style="opacity:.55;font-family:var(--serif);font-size:10px">PINE</span></b><small>浅色 · 纸白墨字，朱砂批注</small></span></div>
+          <div class="pm-opt"><span class="pm-sw lamp"></span><span class="pm-tx"><b>青灯 <span style="opacity:.55;font-family:var(--serif);font-size:10px">LAMP</span></b><small>深色 · 墨绿夜色，青灯伴读</small></span></div>
+          <div class="pm-opt on"><span class="pm-sw auto"></span><span class="pm-tx"><b>跟随系统 <span style="opacity:.55;font-family:var(--serif);font-size:10px">AUTO</span></b><small>随 Windows 深浅色切换</small></span><span class="pm-tick">✓</span></div>
+          <div class="pm-foot">选「跟随系统」时，会随 Windows 的深浅色自动切换；选择会随设置一起记住。</div>
+        </div>
+      </div>
+    </div>
+    <div class="ph dark">
+      <div class="bar">
+        <span class="tbtn">☾ 青灯 ⌄</span><span class="lbl">标题栏右侧</span>
+        <div class="pop-mini">
+          <div class="pm-head">外观主题</div><div class="pm-sub">两种纸色，同一张书桌。</div>
+          <div class="pm-opt"><span class="pm-sw pine"></span><span class="pm-tx"><b>松烟 <span style="opacity:.55;font-family:var(--serif);font-size:10px">PINE</span></b><small>浅色 · 纸白墨字，朱砂批注</small></span></div>
+          <div class="pm-opt on"><span class="pm-sw lamp"></span><span class="pm-tx"><b>青灯 <span style="opacity:.55;font-family:var(--serif);font-size:10px">LAMP</span></b><small>深色 · 墨绿夜色，青灯伴读</small></span><span class="pm-tick">✓</span></div>
+          <div class="pm-opt"><span class="pm-sw auto"></span><span class="pm-tx"><b>跟随系统 <span style="opacity:.55;font-family:var(--serif);font-size:10px">AUTO</span></b><small>随 Windows 深浅色切换</small></span></div>
+          <div class="pm-foot">选「跟随系统」时，会随 Windows 的深浅色自动切换；选择会随设置一起记住。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="small" style="margin:8px 2px 16px">菜单示意（非截图）；真实渲染见上方原型截图。</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>入口与菜单规格</h3>
+      <ul class="tight">
+        <li><b>入口按钮</b>：30px 高胶囊，图标随生效主题切换（松烟=日，青灯=月），后跟当前生效主题名与小箭头；<span class="inline-code">aria-haspopup="menu"</span>、<span class="inline-code">aria-expanded</span>、<span class="inline-code">aria-controls</span>；悬停 / 展开时铺卡片底。</li>
+        <li><b>菜单</b>：宽 268px，向上源自按钮左缘、向下右对齐并向右探出 38px；内容顺序固定：标题「外观主题」→ 一句副题「两种纸色，同一张书桌。」→ 三项 <span class="inline-code">menuitemradio</span> → 底部说明。</li>
+        <li><b>三项</b>：松烟（浅色 · 纸白墨字，朱砂批注）/ 青灯（深色 · 墨绿夜色，青灯伴读）/ 跟随系统（随 Windows 深浅色切换）。每项含 36×27 配色缩略图、名称 + 拉丁小字、说明与勾选位。</li>
+        <li><b>缩略图</b>：松烟是浅纸 + 浅卡 + 朱点，青灯是墨绿纸 + 深卡 + 亮朱点，「跟随系统」用 135° 对半拼接直接说明含义。</li>
+        <li><b>层级</b>：菜单 <span class="inline-code">z-index: 70</span>，高于关于弹层（60）之外的常规内容；展开时关闭其它弹层（如“再加一条规则”）。</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>交互与键盘</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>操作</th><th>反馈</th></tr></thead>
+          <tbody>
+            <tr><td>点击入口 / 键盘 Enter·Space</td><td>菜单展开，焦点直接落在<strong>当前已选项</strong>上，而不是第一项</td></tr>
+            <tr><td>↑ / ↓、Home / End</td><td>在三项间循环移动焦点（不改变选中）</td></tr>
+            <tr><td>Enter / Space 选择</td><td>立即切换生效主题并记住模式；菜单收起，焦点回到入口按钮，<span class="inline-code">#live</span> 播报「已切换到青灯主题」</td></tr>
+            <tr><td>Esc</td><td>关闭菜单，焦点回到入口按钮</td></tr>
+            <tr><td>Tab / 点击外部</td><td>关闭菜单，焦点不强行拉回（点击外部时保持用户落点）</td></tr>
+            <tr><td>减少动态效果</td><td>切换不做颜色过渡，直接换色</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small" style="margin-top:10px">原型回归 <b style="color:var(--ink)">27 / 27 通过</b>：覆盖默认解析、打开即聚焦已选项、上下循环、Esc 归还焦点、选择后关闭并播报、切换后规则色缓存与预览色带刷新、外点关闭、刷新持久化、跟随系统实时联动、Tab 收起、两套主题对比度下限。</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>状态、持久化与首帧不闪</h3>
+    <div class="flow" aria-label="启动与切换流程">
+      <div class="step"><b><i>1</i>内联预热</b><span><span class="inline-code">&lt;head&gt;</span> 内同步读取 localStorage 镜像，把模式解析成 <span class="inline-code">pine / lamp</span> 写到 <span class="inline-code">&lt;html data-theme&gt;</span>，先于样式首帧。</span></div>
+      <div class="step"><b><i>2</i>读配置校准</b><span>启动后 <span class="inline-code">load_config</span> 返回 <span class="inline-code">theme</span>（旧配置缺省按 <span class="inline-code">system</span>）→ 回写镜像与 <span class="inline-code">data-theme</span>，避免两处不一致。</span></div>
+      <div class="step"><b><i>3</i>用户选择</b><span>更新模式 → 立刻切 <span class="inline-code">data-theme</span>（240ms 过渡）→ 写镜像 → <span class="inline-code">save_config</span> 落盘。</span></div>
+      <div class="step"><b><i>4</i>通知脚本层</b><span>派发 <span class="inline-code">desksort:theme</span>：重读 <span class="inline-code">RULE_COLOR</span>、重绘规则列表与预览，清掉旧色缓存。</span></div>
+      <div class="step"><b><i>5</i>跟随系统</b><span>仅当模式为 <span class="inline-code">system</span> 时监听 <span class="inline-code">matchMedia('(prefers-color-scheme: dark)')</span>；系统深浅变化即重新解析生效值。</span></div>
+      <div class="step"><b><i>6</i>窗口外壳</b><span>按生效值同步窗口主题 / 底色（深色给窗口深底），避免缩放或首帧出现白底闪边。</span></div>
+    </div>
+
+    <div class="grid2" style="margin-top:16px">
+      <div>
+        <h3 style="margin-bottom:6px">配置字段</h3>
+        <pre class="code"><span class="c">// src-tauri/src/config.rs · DeskConfig</span>
+<span class="k">pub</span> theme: String, <span class="c">// "system" | "pine" | "lamp"</span>
+
+<span class="c">// 缺省与旧配置兼容；读取时校验未知值回落到 "system"</span>
+<span class="k">fn</span> default_theme() -&gt; String { <span class="s">"system"</span>.into() }</pre>
+        <p class="small" style="margin-top:8px">建议默认值 <span class="inline-code">system</span>：首次启动随 Windows 深浅色；老用户升级后也能一键改回「松烟」。若希望保守，把默认值改为 <span class="inline-code">pine</span> 即可，其余逻辑不变。</p>
+      </div>
+      <div>
+        <h3 style="margin-bottom:6px">必须补的一处脚本刷新</h3>
+        <pre class="code"><span class="c">// app.js：原来只在加载时读一次</span>
+<span class="k">function</span> loadRuleColors() {
+  <span class="k">var</span> cs = getComputedStyle(document.documentElement);
+  RULE_KEYS.forEach(<span class="k">function</span> (k) {
+    <span class="k">var</span> v = cs.getPropertyValue(<span class="s">'--r-'</span> + k).trim();
+    <span class="k">if</span> (v) RULE_COLOR[k] = v;
+  });
+}
+loadRuleColors();
+document.addEventListener(<span class="s">'desksort:theme'</span>, <span class="k">function</span> () {
+  loadRuleColors();
+  lastRuleColor = RULE_COLOR;
+  renderRules();
+  <span class="k">if</span> (scan) paint();
+});</pre>
+        <p class="small" style="margin-top:8px">缺这一步的典型症状：切到青灯后左栏图标、色带、图例仍是松烟色。原型已按此实现并有专门断言。</p>
+      </div>
+    </div>
+
+    <h3 style="margin-top:18px">需要改的文件（v0.1.7）</h3>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th style="width:220px">文件</th><th>改动</th><th style="width:90px">预计量</th></tr></thead>
+        <tbody>
+          <tr><td><span class="inline-code">app/index.html</span></td><td>新增语义 token 与 <span class="inline-code">html[data-theme="lamp"]</span> 色板；替换 20 处硬编码颜色；页首内联预热脚本；主题按钮 + 菜单 DOM；传入主题样式与脚本；logo 圆点改 <span class="inline-code">var(--ver)</span>。</td><td class="small">约 +130 / −20 行</td></tr>
+          <tr><td><span class="inline-code">app/theme.js</span>（或并入 app.js）</td><td>模式解析、菜单开关、键盘、焦点归还、<span class="inline-code">aria-checked</span>、播报、系统监听、镜像读写；内容与原型 <span class="inline-code">proto/theme.js</span> 基本一致。</td><td class="small">新增约 170 行</td></tr>
+          <tr><td><span class="inline-code">app/app.js</span></td><td>配置读写纳入 <span class="inline-code">theme</span>；<span class="inline-code">RULE_COLOR</span> 改为可重读并监听主题事件重绘；去掉 <span class="inline-code">#7E8479</span> 回退色；可选给 <span class="inline-code">getCurrentWindow().setTheme</span> 传值。</td><td class="small">约 +25 行</td></tr>
+          <tr><td><span class="inline-code">src-tauri/src/config.rs</span> / <span class="inline-code">lib.rs</span></td><td><span class="inline-code">DeskConfig.theme</span> 字段、缺省与校验；不需要新的 Tauri 命令。</td><td class="small">约 +12 行</td></tr>
+          <tr><td><span class="inline-code">src-tauri/capabilities/default.json</span></td><td>如调用 <span class="inline-code">setTheme</span>，补 <span class="inline-code">core:window:allow-set-theme</span>；不调用则不动。</td><td class="small">1 行</td></tr>
+          <tr><td><span class="inline-code">tools/theme-test.mjs</span> 等</td><td>把原型 27 条断言移入正式回归；<span class="inline-code">--self-test-config</span> 增加 theme 持久化与旧配置缺省断言；补两套主题走查截图。</td><td class="small">新增测试</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════ 04 方案 ══════════════ -->
+<section id="plan">
+  <div class="sec-head">
+    <div class="sec-no">04</div>
+    <div>
+      <h2>优化方案：先把主题做对，再把可读性补齐</h2>
+      <p>按「确定性收益 / 改动半径」排序。P0 与主题同批交付为 v0.1.7；P1、P2 可逐步进入 v0.1.8 与后续版本，互不阻塞。</p>
+    </div>
+  </div>
+
+  <div class="road">
+    <div class="road-item">
+      <div class="road-tag"><b>P0</b><span>v0.1.7<br>主题与配色债</span></div>
+      <div class="road-body">
+        <h3>Token 化 + 「青灯」主题 + 切换（含 2 个可读性修正）</h3>
+        <ul>
+          <li><em>颜色归零：</em>用 <span class="inline-code">--on-ink / --on-ver / --surface / --surface-sheen / --shade-rgb / --mask / --tile-bg / --tile-line</span> 替换 index.html 全部 20 处硬编码与 app.js 的 <span class="inline-code">#7E8479</span> 回退；两套主题只在 token 层不同。</li>
+          <li><em>主题切换：</em>按 03 章实现入口、菜单、键盘、<span class="inline-code">aria-live</span> 播报、<span class="inline-code">DeskConfig.theme</span> 持久化、localStorage 预热防闪、跟随系统实时联动。</li>
+          <li><em>脚本侧刷新：</em><span class="inline-code">RULE_COLOR</span> 可重读并监听 <span class="inline-code">desksort:theme</span>，重绘规则列表与预览；否则色带会保留旧主题颜色。</li>
+          <li><em>顺手修 U2：</em><span class="inline-code">.sub-headline</span> 颜色改为 <span class="inline-code">color-mix(in srgb, var(--rc) 60%, var(--ink))</span>，浅色最小对比度从 3.88 提到 6.36，深色 8.56；字号 11.5 → 12px。</li>
+          <li><em>验收：</em>两套主题 × 6 个状态（默认 / 菜单 / 已整理 / 历史 / 展开规则 / 关于）截图；27 条主题断言 + 既有 7 套前端回归 + Rust 单测全过；旧配置无 theme 字段启动不报错。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="road-item">
+      <div class="road-tag"><b>P1</b><span>v0.1.8<br>可读性与手感</span></div>
+      <div class="road-body">
+        <h3>把「看得清、点得到、有引导」补齐</h3>
+        <ul>
+          <li><em>预览可读下限（U1）：</em>首次进入且「适应」会让图标标签小于 11px 时，默认落到「放大」并给一行说明（“已放大到可读比例，可滚动看全貌；可在下方切回全览”）；「全览」模式下标签小于 9.5px 时隐藏文字，悬停 / 聚焦显示全名气泡；切换控件文案改为「全览 / 放大」更直观。</li>
+          <li><em>字号下限（U4）：</em><span class="inline-code">.legend-hint / .legend-foot / .about-foot / .about-note</span> 11 → 12px；<span class="inline-code">.history-label</span> 11.5 → 12px；<span class="inline-code">.zone-chip</span> 最小 10px，再小只留色点；层级用颜色与字重区分，不靠继续缩字。</li>
+          <li><em>图钉（U5）：</em><span class="inline-code">.pin::before{inset:-4px}</span> 把热区扩到 25×25；首次进入“整理后”视图时在第一个可固定图标旁显示一次性的轻提示（localStorage 记已读）；固定态维持朱砂实心章 + 虚线瓦片双重编码。</li>
+          <li><em>标题栏收口（U6）：</em>主题胶囊 → 关于 → 1px 竖分隔 → 窗控；宽度 &lt; 760px 时隐藏“关于”文字与主题名，只留图标并保留 <span class="inline-code">aria-label</span>。</li>
+          <li><em>细节呼应：</em>展开 / 悬停的规则行左侧加 3px <span class="inline-code">--rc</span> 色条，把左栏与预览色带的关系再提一档；图例色点 9 → 10px。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="road-item">
+      <div class="road-tag"><b>P2</b><span>后续版本<br>精修与护栏</span></div>
+      <div class="road-body">
+        <h3>状态表达、无障碍与视觉回归</h3>
+        <ul>
+          <li><em>完成态 CTA（U7）：</em><span class="inline-code">.cta.is-done</span> 改为描边胶囊「✓ 已整理」（背景 <span class="inline-code">--surface</span>、文字 <span class="inline-code">--ink</span>、1px <span class="inline-code">--line</span>），把注意力还给「撤销整理」；深色下不再出现亮色大块。</li>
+          <li><em>弹层焦点（U8）：</em>打开关于时给 <span class="inline-code">#app</span> 加 <span class="inline-code">inert</span>（WebView2 已支持），关闭时移除；主题菜单与“再加一条规则”弹层互斥打开。</li>
+          <li><em>视觉回归：</em>把主题走查做成截图矩阵（2 主题 × 6 状态 × 125% / 150% 缩放），纳入发布前脚本；对比度断言固化在测试里，新增颜色必须过 4.5。</li>
+          <li><em>高对比 / 大字模式预留：</em>token 层已就绪，未来加 <span class="inline-code">data-theme="contrast"</span> 或字号偏好无需改结构。</li>
+          <li><em>真图标走查：</em>用真实桌面（而非演示数据）过一遍青灯主题，重点看深色 Logo、快捷方式小箭头与图钉章；必要时微调 <span class="inline-code">--tile-bg</span> 到 <span class="inline-code">#243029</span> 或给图标加 1px 暗投影。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>验收清单（v0.1.7 主题批次）</h3>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th style="width:44px">#</th><th>验收项</th><th style="width:150px">判定</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>两套主题下，正文 / 次要文字 / 朱砂 / 按钮字 / 反白字全部 ≥ 4.5:1（token 计算）</td><td><span class="sev ok">已由原型验证</span></td></tr>
+          <tr><td>2</td><td>切换主题后左栏规则色、预览色带、图例同步换色，无旧色残留</td><td><span class="sev ok">原型断言通过</span></td></tr>
+          <tr><td>3</td><td>选择被记住（配置 + 镜像），重启后首帧即正确主题、不闪浅色</td><td><span class="sev ok">镜像已验；配置待接入</span></td></tr>
+          <tr><td>4</td><td>「跟随系统」随 Windows 深浅色实时切换，且不覆盖用户的手动选择</td><td><span class="sev ok">原型断言通过</span></td></tr>
+          <tr><td>5</td><td>键盘可完整操作菜单（打开落已选项、上下循环、Esc 归焦点、Tab 收起），读屏有播报</td><td><span class="sev ok">原型断言通过</span></td></tr>
+          <tr><td>6</td><td>旧配置文件没有 <span class="inline-code">theme</span> 字段可正常读取；未知值回落默认</td><td>落地后测</td></tr>
+          <tr><td>7</td><td>两套主题 × 6 状态截图齐全；真实桌面图标在青灯下走查无糊字</td><td>落地后测</td></tr>
+          <tr><td>8</td><td>27 条主题断言 + 既有前端 7 套回归 + Rust 单测全绿</td><td>主题断言已通过，其余待接入</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <h3>怎么先看效果</h3>
+    <p>可交互原型是实装页面的副本（仅加了主题层），所有按钮、拖拽、整理、历史、预览都照常可用：<span class="inline-code">tools/ui-review/proto/index.html</span>。打开后点标题栏右侧的「松烟」胶囊即可切到「青灯」或「跟随系统」。</p>
+    <div class="cta-row">
+      <a class="btn" href="proto/index.html" target="_blank">打开可交互原型 <small>点右上角切换主题</small></a>
+      <a class="btn ghost" href="out/t_lamp_01_default.png" target="_blank">看青灯整屏截图</a>
+      <a class="btn ghost" href="out/t_lamp_02_menu.png" target="_blank">看主题菜单截图</a>
+    </div>
+    <p class="small" style="margin-top:12px">原型与测试都在 <span class="inline-code">tools/ui-review/</span> 下，属于方案产物、<b>尚未改动</b> <span class="inline-code">app/</span> 与 Rust 代码。你确认方向后，我按 03 章文件清单合并为 v0.1.7，再走打包与发布流程。</p>
+  </div>
+</section>
+
+<footer class="foot">
+  <span>桌序 DeskSort · UI 评议与「青灯」主题方案 · 2026-12-17</span>
+  <span>评议基于 v0.1.6（commit be44677）· 原型回归 27 / 27 通过</span>
+</footer>
+
+</div>
+</body>
+</html>

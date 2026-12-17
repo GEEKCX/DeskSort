@@ -1,0 +1,127 @@
+/* 桌序 · 主题层
+   松烟（浅色）与青灯（深色）共用同一套语义变量，两套主题只在 token 层不同。
+   本文件同时补充标题栏主题入口与菜单样式。 */
+
+:root{
+  color-scheme: light;
+  --on-ink:#F6F7F0;
+  --on-ver:#FFF8F3;
+  --surface:#E8EDDF;
+  --surface-sheen:rgba(255,255,255,.5);
+  --shade-rgb:21 35 27;
+  --mask:rgba(21,35,27,.34);
+  --tile-bg:#FAFBF5;
+  --tile-line:color-mix(in srgb, var(--ink) 14%, transparent);
+  --sel:color-mix(in srgb, var(--ver) 26%, transparent);
+}
+
+/* ── 青灯：夜读深色 ───────────────────────────────────────────
+   取材仍是同一张书桌：熄灯后只留一盏青灯，稿纸换成墨绿近黑的夜色，
+   字是暖米白，朱砂批注在暗处提亮一档，保证仍是视线第一个落点。
+   对比度（WCAG 2.1，均按正文标准核算）：
+   ink/paper 14.77 · ink/sheet 13.29 · ink2/sheet 7.32
+   ver/paper 5.50 · ver/sheet 4.95 · on-ver/ver 5.70 · on-ink/ink 14.65 */
+html[data-theme="lamp"]{
+  color-scheme: dark;
+  --paper:#0F1613;
+  --sheet:#17211D;
+  --ink:#EAE7D6;
+  --ink-2:#A3B0A4;
+  --grid:#35443B;
+  --ver:#E26844;
+  --ver-deep:#F07E5B;
+  --r-sys:#8FA89A;
+  --r-folder:#D39B6A;
+  --r-app:#8FA1CC;
+  --r-doc:#C7A46E;
+  --r-media:#AE97C9;
+  --r-pack:#BC9689;
+  --r-other:#9AA59C;
+  --r-note:#8FB69C;
+  --r-data:#C9B37C;
+  --r-custom:#C696B3;
+  --on-ink:#11170F;
+  --on-ver:#1A0D08;
+  --surface:#0A100E;
+  --surface-sheen:rgba(255,255,255,.035);
+  --shade-rgb:0 0 0;
+  --mask:rgba(3,7,5,.66);
+  --tile-bg:#1F2B25;
+  --tile-line:color-mix(in srgb, var(--ink) 17%, transparent);
+  --sel:color-mix(in srgb, var(--ver) 34%, transparent);
+}
+
+::selection{background:var(--sel)}
+
+/* 深色下的小修：让「纸面」层次与边缘在暗处更清楚 */
+html[data-theme="lamp"] .surface{background-image:radial-gradient(color-mix(in srgb, var(--ink) 10%, transparent) 1px, transparent 1.3px)}
+html[data-theme="lamp"] .desk-block{border-color:color-mix(in srgb, var(--ink) 13%, transparent);background:color-mix(in srgb, var(--sheet) 78%, transparent)}
+html[data-theme="lamp"] .legend,
+html[data-theme="lamp"] .sub-list,
+html[data-theme="lamp"] .history-row{box-shadow:0 1px 0 rgba(255,255,255,.02)}
+html[data-theme="lamp"] .about-card{background:var(--sheet)}
+html[data-theme="lamp"] .about-head{background:var(--paper)}
+html[data-theme="lamp"] .about-meta>div{background:var(--paper)}
+html[data-theme="lamp"] .cta:not(.is-done){box-shadow:0 10px 24px -12px rgb(226 104 68 / .55)}
+html[data-theme="lamp"] .icon.is-pinned .tile{background:color-mix(in srgb, var(--ver) 12%, var(--tile-bg));border-color:color-mix(in srgb, var(--ver) 58%, transparent)}
+
+/* 主题切换时的柔和过渡（280ms 后由脚本移除；减少动态效果时自动关闭） */
+html.theme-anim *,
+html.theme-anim *::before,
+html.theme-anim *::after{
+  transition-property:background-color,border-color,color,box-shadow,fill,stroke !important;
+  transition-duration:.24s !important;
+  transition-timing-function:ease !important;
+}
+@media (prefers-reduced-motion:reduce){
+  html.theme-anim *{transition:none !important}
+}
+
+/* ── 标题栏：主题入口与菜单 ── */
+.theme-wrap{position:relative;margin-left:auto;flex:none}
+.titlebar .about-btn{margin-left:4px}
+.theme-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border:1px solid transparent;border-radius:999px;background:transparent;font-size:12.5px;line-height:1;color:var(--ink-2);cursor:pointer;transition:background .16s,color .16s,border-color .16s}
+.theme-btn:hover,.theme-btn[aria-expanded="true"]{background:var(--sheet);color:var(--ink);border-color:var(--line)}
+.theme-btn .ic{width:14px;height:14px;flex:none;display:grid;place-items:center}
+.theme-btn .ic svg{width:14px;height:14px;display:block}
+.theme-btn .chev{width:10px;height:10px;flex:none;opacity:.6;transition:transform .18s var(--ease)}
+.theme-btn[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.theme-btn:focus-visible{outline:2px solid var(--ver);outline-offset:1px}
+
+.theme-pop{position:absolute;top:calc(100% + 9px);right:-38px;width:268px;padding:6px;background:var(--sheet);border:1px solid var(--line);border-radius:13px;
+  box-shadow:0 22px 48px -24px rgb(var(--shade-rgb) / .58),0 2px 8px -4px rgb(var(--shade-rgb) / .2);z-index:70;
+  animation:themePopIn .16s var(--ease)}
+.theme-pop[hidden]{display:none}
+@keyframes themePopIn{from{opacity:0;transform:translateY(-4px) scale(.985)}to{opacity:1;transform:none}}
+.theme-pop-head{padding:5px 10px 5px;font-family:var(--serif);font-size:12.5px;font-weight:600;letter-spacing:.08em;color:var(--ink)}
+.theme-pop-sub{padding:0 10px 6px;font-size:11.5px;line-height:1.5;color:var(--ink-2)}
+.theme-opt{display:flex;align-items:center;gap:10px;width:100%;padding:8px 9px;border:0;border-radius:9px;background:transparent;text-align:left;color:var(--ink);cursor:pointer}
+.theme-opt+.theme-opt{margin-top:1px}
+.theme-opt:hover{background:var(--paper)}
+.theme-opt:focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px var(--ver);background:var(--paper)}
+/* 配色缩略：三张微缩「纸面」，让模式不靠文字也能一眼分辨 */
+.sw{flex:none;width:36px;height:27px;border-radius:7px;border:1px solid rgba(21,35,27,.2);background:#EFF1E7;position:relative;overflow:hidden}
+.sw::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(21,35,27,.16) .7px, transparent .8px);background-size:5px 5px}
+.sw i{position:absolute;right:5px;bottom:4px;width:15px;height:17px;border-radius:3px;background:#FAFBF5;border:1px solid rgba(21,35,27,.18)}
+.sw b{position:absolute;left:6px;top:6px;width:6px;height:6px;border-radius:50%;background:#BF3A1B;z-index:1}
+.sw-lamp{background:#0F1613;border-color:rgba(234,231,214,.26)}
+.sw-lamp::before{background-image:radial-gradient(rgba(234,231,214,.16) .7px, transparent .8px)}
+.sw-lamp i{background:#1B2723;border-color:rgba(234,231,214,.24)}
+.sw-lamp b{background:#E26844}
+.sw-auto{background:linear-gradient(135deg,#EFF1E7 0 49.5%,#0F1613 50% 100%)}
+.sw-auto::before{display:none}
+.sw-auto i{background:linear-gradient(135deg,#FAFBF5 0 49.5%,#1B2723 50% 100%);border-color:rgba(140,155,145,.45)}
+.sw-auto b{background:linear-gradient(135deg,#BF3A1B 0 50%,#E26844 50% 100%)}
+.theme-opt-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.theme-opt-tx strong{font-size:12.5px;font-weight:500;line-height:1.35;display:flex;align-items:center;gap:6px}
+.theme-opt-tx strong em{font-style:normal;font-family:var(--serif);font-size:10.5px;font-weight:500;letter-spacing:.1em;color:var(--ink-2);opacity:.85}
+.theme-opt-tx small{font-size:11.5px;line-height:1.4;color:var(--ink-2)}
+.theme-opt .tk{flex:none;width:14px;height:14px;color:var(--ver);opacity:0}
+.theme-opt[aria-checked="true"] .tk{opacity:1}
+.theme-opt[aria-checked="true"] .theme-opt-tx strong{font-weight:600}
+.theme-pop-foot{margin:5px 4px 1px;padding:8px 6px 3px;border-top:1px solid var(--line-soft);font-size:11.5px;line-height:1.55;color:var(--ink-2)}
+
+@media (max-width:680px){
+  .theme-wrap{margin-left:0}
+  .theme-pop{right:-96px}
+}

@@ -172,6 +172,8 @@ pub const MEM_COMMIT: u32 = 0x1000;
 pub const MEM_RESERVE: u32 = 0x2000;
 pub const MEM_RELEASE: u32 = 0x8000;
 pub const PAGE_READWRITE: u32 = 0x04;
+pub const MOVEFILE_REPLACE_EXISTING: u32 = 0x00000001;
+pub const MOVEFILE_WRITE_THROUGH: u32 = 0x00000008;
 
 pub const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 pub const DWMWA_BORDER_COLOR: u32 = 34;
@@ -247,6 +249,7 @@ extern "system" {
         n_size: usize,
         lp_number_of_bytes_read: *mut usize,
     ) -> BOOL;
+    pub fn MoveFileExW(lp_existing_file_name: PCWSTR, lp_new_file_name: PCWSTR, dw_flags: u32) -> BOOL;
 }
 
 #[link(name = "shell32")]
@@ -285,6 +288,36 @@ extern "system" {
 /// 把字符串转成以 0 结尾的 UTF-16 缓冲。
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// 原子替换文件：直接覆盖目标（不先删除），并等写入落到磁盘。
+/// 杀毒软件 / 搜索索引短暂占用目标时重试几次，仍失败再如实返回系统错误。
+pub fn move_file_replace(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    let s = wide(&src.to_string_lossy());
+    let d = wide(&dst.to_string_lossy());
+    let mut last = None;
+    for attempt in 0..4u64 {
+        let ok = unsafe {
+            MoveFileExW(
+                s.as_ptr(),
+                d.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        let code = err.raw_os_error().unwrap_or(0);
+        // ERROR_ACCESS_DENIED(5) / ERROR_SHARING_VIOLATION(32)：值得等一会儿再试
+        if attempt < 3 && (code == 5 || code == 32) {
+            std::thread::sleep(std::time::Duration::from_millis(25 * (attempt + 1)));
+            last = Some(err);
+            continue;
+        }
+        return Err(err);
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::new(std::io::ErrorKind::Other, "替换文件失败")))
 }
 
 pub fn zeroed<T>() -> T {

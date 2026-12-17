@@ -18,6 +18,8 @@ use std::time::UNIX_EPOCH;
 const LVM_GETEXTENDEDSTYLE: u32 = 0x1037;
 const LVM_SETEXTENDEDSTYLE: u32 = 0x1036;
 const LVS_EX_SNAPTOGRID: u32 = 0x00080000;
+/// LVM_SETEXTENDEDSTYLE 的 wParam：要修改的位掩码，必须全 1 才能让 lParam 完整写回。
+const EXT_STYLE_MASK: u32 = u32::MAX;
 const MEM_SIZE: usize = 4096;
 const TEXT_CAP: usize = 512;
 
@@ -109,6 +111,9 @@ pub struct ApplyOut {
     pub moved: Vec<SnapItem>,
     pub snapshot: Vec<SnapItem>,
     pub auto_arrange_cleared: bool,
+    /// 桌面已整理，但历史记录 / 撤销快照未能落盘等非致命提示
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -117,7 +122,7 @@ pub struct UndoOut {
 }
 
 /// 整理前快照（落盘，重开应用仍可撤销）。坐标相对于主屏工作区。
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct SavedItem {
     pub index: i32,
     pub name: String,
@@ -126,7 +131,7 @@ pub struct SavedItem {
 }
 
 /// 快照拍摄时的网格；桌面缩放 / 改分辨率后撤销时按「第几列第几行」映射回新网格。
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 pub struct SavedGrid {
     pub cw: i32,
     pub ch: i32,
@@ -143,6 +148,9 @@ pub struct SavedSnapshot {
     /// 旧版本快照没有这一项，缺省时按原始像素位置恢复并夹回工作区
     #[serde(default)]
     pub grid: Option<SavedGrid>,
+    /// 对应整理历史里的记录 id；撤销时按它精确移除，旧快照缺省
+    #[serde(default)]
+    pub history_id: Option<String>,
 }
 
 // ── 桌面列表视图封装 ─────────────────────────────────────────────────
@@ -257,10 +265,11 @@ impl Desktop {
         self.send(LVM_GETEXTENDEDSTYLE, 0, 0) as u32
     }
 
-    /// 设置扩展样式：wParam=0 时 lParam 即为完整的新扩展样式值。
-    /// 用于整理期间临时关掉“对齐到网格”，避免写入时被 Windows 吸附挤压。
+    /// 设置扩展样式。Win32 契约：wParam = 要修改的位掩码，lParam = 这些位的新值。
+    /// 必须传全 1 掩码，lParam 才会作为完整样式写回；wParam=0 表示「不修改任何位」，
+    /// 曾导致临时关闭“对齐到网格”失效，图标被 Windows 吸附挤压。
     unsafe fn set_ext_style(&self, style: u32) {
-        self.send(LVM_SETEXTENDEDSTYLE, 0, style as isize);
+        self.send(LVM_SETEXTENDEDSTYLE, EXT_STYLE_MASK as usize, style as isize);
     }
 }
 
@@ -622,6 +631,12 @@ pub fn scan() -> Result<ScanOut, String> {
 
 // ── 应用布局 ─────────────────────────────────────────────────────────
 
+/// 落位期间临时关掉“对齐到网格”，返回新的扩展样式与原本是否开启（写完按原值恢复）。
+fn suspend_snap(ext: u32) -> (u32, bool) {
+    let was = (ext & LVS_EX_SNAPTOGRID) != 0;
+    (if was { ext & !LVS_EX_SNAPTOGRID } else { ext }, was)
+}
+
 pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String> {
     unsafe {
         let d = Desktop::open()?;
@@ -662,7 +677,12 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
         }
 
         // 关掉自动排列后位置会重新吸附，等稳定后再拍快照
-        let mut snapshot = SavedSnapshot { originally_auto: was_auto, items: Vec::new(), grid: None };
+        let mut snapshot = SavedSnapshot {
+            originally_auto: was_auto,
+            items: Vec::new(),
+            grid: None,
+            history_id: None,
+        };
         for i in 0..n {
             let p = d.pos(i);
             let nm = d.name(i);
@@ -683,13 +703,15 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
         let (s_ox, s_oy) = infer_origin(cw, ch, &snap_rel);
         snapshot.grid = Some(as_saved_grid(&grid_from(&work, cw, ch, s_ox, s_oy)));
 
-        // 临时关掉“对齐到网格”：开着时若目标格仍被别的图标占着，Windows 会把写入的图标
-        // 挤到相邻空格，造成“没摆到预期位置”和桌面上的空洞。关掉后 LVM_SETITEMPOSITION
-        // 会精确落到我们给定的像素点（这些点本身就是网格点），写完再恢复原设置。
+        // 关掉“对齐到网格”：开着时若目标格仍被别的图标占着，Windows 会把写入的图标
+        // 挤到相邻空格，造成“没摆到预期位置”和桌面上的空洞。更关键的是，Windows 的
+        // 吸附原点与我们按现有图标反推的网格原点可能不同（实测差 (16,3)），一旦写完后
+        // 恢复吸附，所有图标又会被重新吸到 Windows 那套网格上，位置再次对不上预览。
+        // 因此与“自动排列”一致：整理后保持关闭，落下的坐标就是最终坐标。
         let ext = d.ext_style();
-        let was_snap = (ext & LVS_EX_SNAPTOGRID) != 0;
+        let (ext_during, was_snap) = suspend_snap(ext);
         if was_snap {
-            d.set_ext_style(ext & !LVS_EX_SNAPTOGRID);
+            d.set_ext_style(ext_during);
             std::thread::sleep(std::time::Duration::from_millis(120));
         }
 
@@ -699,11 +721,7 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
             d.set_pos(m.index, lvx, lvy);
         }
         std::thread::sleep(std::time::Duration::from_millis(180));
-
-        // 恢复“对齐到网格”原设置：图标已精确落在网格点上，恢复不会再把它们挤开。
-        if was_snap {
-            d.set_ext_style(ext);
-        }
+        // 有意不恢复 LVS_EX_SNAPTOGRID：恢复会按 Windows 的网格原点二次吸附，破坏精确落位。
 
         let mut moved = Vec::with_capacity(moves.len());
         let mut mismatched = 0usize;
@@ -730,6 +748,7 @@ pub fn apply_moves(moves: &[MoveIn]) -> Result<(ApplyOut, SavedSnapshot), String
             moved,
             snapshot: snapshot_out,
             auto_arrange_cleared: was_auto,
+            warning: None,
         };
         Ok((out, snapshot))
     }
@@ -759,6 +778,15 @@ pub fn restore(snap: &SavedSnapshot) -> Result<usize, String> {
             by_name.entry(d.name(i)).or_insert(i);
         }
 
+        // 与 apply_moves 对称：还原时目标格同样可能还被别的图标占着，先关掉吸附再写。
+        // 同样不恢复：恢复吸附会按 Windows 的网格原点二次吸附，破坏还原到原位。
+        let ext = d.ext_style();
+        let (ext_during, was_snap) = suspend_snap(ext);
+        if was_snap {
+            d.set_ext_style(ext_during);
+            std::thread::sleep(std::time::Duration::from_millis(120));
+        }
+
         let mut restored = 0usize;
         for it in &snap.items {
             let idx = if it.index < n && d.name(it.index) == it.name {
@@ -776,6 +804,7 @@ pub fn restore(snap: &SavedSnapshot) -> Result<usize, String> {
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(180));
+        // 有意不恢复 LVS_EX_SNAPTOGRID，理由同 apply_moves。
 
         if snap.originally_auto {
             let style = d.style();
@@ -835,11 +864,25 @@ mod tests {
     fn snap_grid_toggle_preserves_other_styles() {
         // 落位期间只清掉 LVS_EX_SNAPTOGRID 一位，写回时恢复原样式；
         // 其它扩展样式位不应被误伤。
-        let ext: u32 = 0x000D_0000 | LVS_EX_SNAPTOGRID; // 假设还有别的扩展样式位
-        let was_snap = (ext & LVS_EX_SNAPTOGRID) != 0;
+        let ext: u32 = 0x0005_0000 | LVS_EX_SNAPTOGRID; // 假设还有别的扩展样式位（避开 0x80000）
+        let (during, was_snap) = suspend_snap(ext);
         assert!(was_snap);
-        let during = ext & !LVS_EX_SNAPTOGRID;
         assert_eq!(during & LVS_EX_SNAPTOGRID, 0);
         assert_eq!(during | LVS_EX_SNAPTOGRID, ext); // 恢复后与原始完全一致
+        // 原本没开吸附时不做任何改动
+        assert_eq!(suspend_snap(0x0005_0000), (0x0005_0000, false));
+        // LVM_SETEXTENDEDSTYLE 必须用全 1 掩码，否则 wParam=0 表示不改任何位，
+        // 曾导致“关闭吸附”静默失败、图标被 Windows 二次吸附到错误网格。
+        assert_eq!(EXT_STYLE_MASK, u32::MAX);
+        assert_ne!(EXT_STYLE_MASK & LVS_EX_SNAPTOGRID, 0);
+    }
+
+    #[test]
+    fn legacy_snapshot_without_history_id_still_parses() {
+        let json = r#"{"originally_auto":false,"items":[{"index":0,"name":"回收站","x":0,"y":5}]}"#;
+        let s: SavedSnapshot = serde_json::from_str(json).unwrap();
+        assert_eq!(s.items.len(), 1);
+        assert!(s.grid.is_none());
+        assert!(s.history_id.is_none());
     }
 }

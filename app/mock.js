@@ -28,7 +28,7 @@ window.__MOCK_SCAN__ = {"work":{"w":2560,"h":1380},"grid":{"cw":93,"ch":125,"ox"
           default: ['sys', 'folder', 'app', 'doc', 'media', 'pack', 'other'],
           work: ['folder', 'doc', 'app', 'pack', 'sys', 'media', 'other'],
           material: ['media', 'folder', 'pack', 'app', 'doc', 'sys', 'other']
-        }, sorts: {}, gap: 'near', showZones: true, pinned: [], fit: 'focus', customRules: []
+        }, sorts: {}, gap: 'near', showZones: true, pinned: [], fit: 'focus', theme: 'system', customRules: []
       }, 40);
     }
     if (cmd === 'save_config') {

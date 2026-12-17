@@ -11,6 +11,7 @@ fn default_version() -> u32 { VERSION }
 fn default_scene() -> String { "default".into() }
 fn default_gap() -> String { "near".into() }
 fn default_fit() -> String { "focus".into() }
+fn default_theme() -> String { "system".into() }
 fn default_by() -> String { "name".into() }
 fn default_true() -> bool { true }
 
@@ -71,6 +72,9 @@ pub struct DeskConfig {
     /// 用户自建规则；旧配置缺省时为空。
     #[serde(default)]
     pub custom_rules: Vec<CustomRule>,
+    /// 外观主题：system（跟随系统）| pine（松烟）| lamp（青灯）。旧配置缺省时为 system。
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 fn order(scene: &str) -> Vec<String> {
@@ -98,6 +102,16 @@ impl Default for DeskConfig {
             fit: "focus".into(),
             pinned: Vec::new(),
             custom_rules: Vec::new(),
+            theme: default_theme(),
+        }
+    }
+}
+
+impl DeskConfig {
+    /// 把未知主题（手改配置 / 新版本回退）收敛回默认值，避免页面落入没有配色规则的状态。
+    pub fn sanitize(&mut self) {
+        if !matches!(self.theme.as_str(), "system" | "pine" | "lamp") {
+            self.theme = default_theme();
         }
     }
 }
@@ -119,7 +133,10 @@ pub fn load() -> Result<DeskConfig, String> {
         Err(e) => return Err(format!("读取设置失败：{e}")),
     };
     match serde_json::from_str::<DeskConfig>(&text) {
-        Ok(cfg) => Ok(cfg),
+        Ok(mut cfg) => {
+            cfg.sanitize();
+            Ok(cfg)
+        }
         Err(_) => {
             // 配置损坏时留一份备份再回退默认值，绝不因为设置问题挡住软件启动
             let backup = path.with_extension("json.bak");
@@ -130,19 +147,9 @@ pub fn load() -> Result<DeskConfig, String> {
 }
 
 pub fn save(cfg: &DeskConfig) -> Result<(), String> {
-    let path = file_path();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("创建设置目录失败：{e}"))?;
-    }
     let text = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    // 先写临时文件再替换，避免中途断电留下半截 JSON
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("写入设置失败：{e}"))?;
-    if path.exists() {
-        std::fs::remove_file(&path).map_err(|e| format!("更新设置失败：{e}"))?;
-    }
-    std::fs::rename(&tmp, &path).map_err(|e| format!("保存设置失败：{e}"))?;
-    Ok(())
+    // 原子写盘：写临时文件并刷盘后覆盖，替换瞬间也不会出现配置缺失或半截 JSON
+    crate::atomic::write(&file_path(), text.as_bytes()).map_err(|e| format!("保存设置失败：{e}"))
 }
 
 #[cfg(test)]
@@ -156,6 +163,24 @@ mod tests {
         assert!(c.orders["default"].contains(&"sys".to_string()));
         assert_eq!(c.scene, "default");
         assert!(c.pinned.is_empty());
+        assert_eq!(c.theme, "system");
+    }
+
+    #[test]
+    fn theme_defaults_for_legacy_and_sanitizes_unknown() {
+        // 旧配置没有 theme 字段：按默认 system 读取，不报错
+        let c: DeskConfig = serde_json::from_str(r#"{"scene":"work"}"#).unwrap();
+        assert_eq!(c.theme, "system");
+        // 显式值原样保留
+        let c: DeskConfig = serde_json::from_str(r#"{"theme":"lamp"}"#).unwrap();
+        assert_eq!(c.theme, "lamp");
+        // 未知值在 sanitize 时回落默认
+        let mut c: DeskConfig = serde_json::from_str(r#"{"theme":"neon"}"#).unwrap();
+        c.sanitize();
+        assert_eq!(c.theme, "system");
+        let mut c: DeskConfig = serde_json::from_str(r#"{"theme":"pine"}"#).unwrap();
+        c.sanitize();
+        assert_eq!(c.theme, "pine");
     }
 
     #[test]

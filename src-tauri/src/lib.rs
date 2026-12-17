@@ -1,3 +1,4 @@
+mod atomic;
 mod config;
 mod desktop;
 mod history;
@@ -31,10 +32,21 @@ fn snapshot_to_items(snap: &SavedSnapshot, grid: &desktop::GridOut, work: &deskt
 
 impl Core {
     fn with_file(snapshot_file: Option<PathBuf>) -> Core {
-        let snapshot = snapshot_file
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|text| serde_json::from_str::<SavedSnapshot>(&text).ok());
+        let mut snapshot: Option<SavedSnapshot> = None;
+        if let Some(text) = snapshot_file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()) {
+            // 旧版快照文件没有 history_id 字段：按位置内容认领时间线里的记录，
+            // 撤销时才知道该移除哪条；新版快照即便写入了 null（历史落盘失败）也不乱认领。
+            let legacy = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .map(|v| v.get("history_id").is_none())
+                .unwrap_or(false);
+            if let Ok(mut snap) = serde_json::from_str::<SavedSnapshot>(&text) {
+                if legacy && snap.history_id.is_none() {
+                    snap.history_id = history::find_matching(&snap);
+                }
+                snapshot = Some(snap);
+            }
+        }
         Core { snapshot: Mutex::new(snapshot), snapshot_file }
     }
 
@@ -60,20 +72,31 @@ impl Core {
         if moves.is_empty() {
             return Err("没有可整理的图标".into());
         }
-        let (out, snap) = desktop::apply_moves(moves)?;
+        let (mut out, mut snap) = desktop::apply_moves(moves)?;
+
+        // 时间线额外留一份，支持回到更早的整理；失败不阻断已完成的桌面整理，
+        // 但把原因如实带回前端提示，而不是静默忽略。
+        match history::add(&snap, out.applied) {
+            Ok(entry) => snap.history_id = Some(entry.id),
+            Err(e) => out.warning = Some(format!("整理记录未能保存：{e}")),
+        }
+
+        // 撤销快照原子落盘，并关联刚生成的历史记录 id（重启后撤销才能精确移除对应记录）
         if let Some(path) = &self.snapshot_file {
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            if let Ok(text) = serde_json::to_string(&snap) {
-                let _ = std::fs::write(path, text);
+            let result = serde_json::to_string(&snap)
+                .map_err(|e| e.to_string())
+                .and_then(|text| atomic::write(path, text.as_bytes()));
+            if let Err(e) = result {
+                let msg = format!("撤销快照未能保存：{e}");
+                out.warning = Some(match out.warning.take() {
+                    Some(prev) => format!("{prev}；{msg}"),
+                    None => msg,
+                });
             }
         }
         if let Ok(mut guard) = self.snapshot.lock() {
-            *guard = Some(snap.clone());
+            *guard = Some(snap);
         }
-        // 时间线额外留一份，支持回到更早的整理
-        let _ = history::add(&snap, out.applied);
         Ok(out)
     }
 
@@ -90,7 +113,12 @@ impl Core {
         if let Ok(mut guard) = self.snapshot.lock() {
             *guard = None;
         }
-        history::remove_last();
+        // 只移除这份快照对应的历史记录，与时间线解耦；旧快照无 id 时不动历史
+        if let Some(id) = snap.history_id.as_deref() {
+            if let Err(e) = history::remove(id) {
+                eprintln!("[DeskSort] 移除整理记录失败：{e}");
+            }
+        }
         Ok(UndoOut { restored })
     }
 
@@ -176,6 +204,7 @@ pub fn self_test_config() -> Result<String, String> {
     cfg.scene = "material".into();
     cfg.gap = "loose".into();
     cfg.show_zones = false;
+    cfg.theme = "lamp".into();
     cfg.pinned = vec!["回收站".into(), "选题资料".into()];
     if let Some(v) = cfg.orders.get_mut("material") {
         v.swap(0, 1);
@@ -189,16 +218,27 @@ pub fn self_test_config() -> Result<String, String> {
         file.exists(), cfg.scene, cfg.gap, cfg.show_zones, cfg.pinned
     ));
     report.push_str(&format!(
-        "[load] scene={} gap={} zones={} pinned={:?} order0={}\n",
-        back.scene, back.gap, back.show_zones, back.pinned,
+        "[load] scene={} gap={} zones={} pinned={:?} theme={} order0={}\n",
+        back.scene, back.gap, back.show_zones, back.pinned, back.theme,
         back.orders.get("material").and_then(|v| v.first()).cloned().unwrap_or_default()
     ));
-    let ok = back.scene == cfg.scene
+    let ok = back.theme == "lamp"
+        && back.scene == cfg.scene
         && back.gap == cfg.gap
         && back.show_zones == cfg.show_zones
         && back.pinned == cfg.pinned
         && back.orders.get("material").and_then(|v| v.first())
             == cfg.orders.get("material").and_then(|v| v.first());
+    // 旧配置没有 theme、或未知主题：都要能读且回落 system
+    std::fs::write(&file, r#"{"scene":"work"}"#).map_err(|e| e.to_string())?;
+    let legacy = config::load()?;
+    std::fs::write(&file, r#"{"theme":"neon"}"#).map_err(|e| e.to_string())?;
+    let unknown = config::load()?;
+    report.push_str(&format!(
+        "[theme] legacy={} unknown={}\n",
+        legacy.theme, unknown.theme
+    ));
+    let ok = ok && legacy.theme == "system" && unknown.theme == "system";
     let _ = std::fs::remove_dir_all(&dir);
     if ok {
         Ok(report)
@@ -207,7 +247,7 @@ pub fn self_test_config() -> Result<String, String> {
     }
 }
 
-/// 命令行自检：时间线写入两条、读回、撤销移除一条、清空（不动真实桌面）。
+/// 命令行自检：时间线写入两条、按内容认领、按 id 移除、清空（不动真实桌面）。
 pub fn self_test_history() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("desksort_history_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
@@ -217,20 +257,31 @@ pub fn self_test_history() -> Result<String, String> {
         originally_auto: false,
         items: vec![desktop::SavedItem { index: 0, name: "示例".into(), x: 0, y: 0 }],
         grid: None,
+        history_id: None,
     };
-    history::add(&snap, 1)?;
-    history::add(&snap, 2)?;
+    let first = history::add(&snap, 1)?;
+    let second = history::add(&snap, 2)?;
     let entries = history::list();
     if entries.len() != 2 || entries[0].moved != 2 {
         return Err(format!("时间线读回异常：{entries:?}"));
     }
-    history::remove_last();
+    if history::find_matching(&snap).as_deref() != Some(second.id.as_str()) {
+        return Err(format!("按内容认领最新记录失败：{:?}", history::find_matching(&snap)));
+    }
+    // 按 id 移除指定记录（撤销走这条路径），而不是盲删最后一条
+    if !history::remove(&second.id)? {
+        return Err("移除指定整理记录未命中".into());
+    }
     let entries = history::list();
-    if entries.len() != 1 || entries[0].moved != 1 {
+    if entries.len() != 1 || entries[0].id != first.id || entries[0].moved != 1 {
         return Err(format!("撤销后时间线异常：{entries:?}"));
     }
     history::clear()?;
-    let report = format!("[history] added=2 listed={} after_undo=1 cleared_empty={}", 2, history::list().is_empty());
+    let report = format!(
+        "[history] added=2 matched_latest=true removed_by_id=true after_undo={} cleared_empty={}",
+        history::list().len(),
+        history::list().is_empty()
+    );
     let _ = std::fs::remove_dir_all(&dir);
     Ok(report)
 }
@@ -347,8 +398,8 @@ pub fn self_test_swap() -> Result<String, String> {
         .filter(|(want, got)| (want.x - got.x).abs() <= 2 && (want.y - got.y).abs() <= 2)
         .count();
     report.push_str(&format!(
-        "[apply] applied={} mismatched={} exact={}/{}\n",
-        out.applied, out.mismatched, exact, moves.len()
+        "[apply] applied={} mismatched={} exact={}/{} grid={}x{} origin=({},{})\n",
+        out.applied, out.mismatched, exact, moves.len(), grid.cols, grid.rows, grid.ox, grid.oy
     ));
 
     desktop::restore(&snap)?;
@@ -373,6 +424,8 @@ pub fn self_test_swap() -> Result<String, String> {
 pub fn self_test_flow() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!("desksort_flow_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
+    // 隔离历史目录，避免自检把记录写进用户真实的时间线
+    std::env::set_var("DESKSORT_STATE_DIR", &dir);
     let file = dir.join("snapshot.json");
     let _ = std::fs::remove_file(&file);
 
