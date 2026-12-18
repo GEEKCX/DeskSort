@@ -94,7 +94,10 @@ check('整理后时间线有 1 条', (await ev(`document.getElementById('history
 check('时间线显示日期签', (await ev(`!!document.querySelector('.history-row .history-seal')`)) === true);
 check('时间线显示回到这里按钮', (await ev(`!!document.querySelector('.history-row [data-back]')`)) === true);
 
-// 回到那条记录
+// 回到那条记录：两步确认，第一次只进入确认态，再点一次才执行
+await ev(`document.querySelector('.history-row [data-back]').click()`);
+await sleep(150);
+check('回到这里首次点击进入确认态不立即还原', (await ev(`(function(){var b=document.querySelector('.history-row [data-back]');return b.classList.contains('is-confirm') && b.textContent==='再点一次确认' && !document.getElementById('app').classList.contains('view-before');})()`)) === true);
 await ev(`document.querySelector('.history-row [data-back]').click()`);
 await sleep(1200);
 check('还原后视图切到整理前', (await ev(`document.getElementById('app').classList.contains('view-before')`)) === true);
@@ -106,6 +109,14 @@ await sleep(120);
 await ev(`document.querySelector('.rule[data-id^="c:"] [data-remove]').click()`);
 await sleep(500);
 check('自定义规则已移除', (await ev(`document.querySelectorAll('.rule[data-id^="c:"]').length`)) === 0);
+
+// 清空记录同样两步确认
+await ev(`document.getElementById('historyClear').click()`);
+await sleep(150);
+check('清空记录首次点击只进入确认态', (await ev(`(function(){var b=document.getElementById('historyClear');return b.classList.contains('is-confirm') && b.textContent==='再点一次确认' && document.getElementById('historyCount').textContent==='1 条';})()`)) === true);
+await ev(`document.getElementById('historyClear').click()`);
+await sleep(600);
+check('再次点击才清空记录', (await ev(`document.getElementById('historyCount').textContent`)) === '0 条');
 
 check('运行期间无 JS 异常', errors.length === 0, errors.join('\n'));
 console.log(`\n${pass} PASS / ${fail} FAIL`);

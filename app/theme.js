@@ -111,7 +111,7 @@
         '<span class="theme-opt-tx"><strong>' + m.name + ' <em>' + m.en + '</em></strong><small>' + m.desc + '</small></span>' +
         TICK + '</button>';
     });
-    html += '</div><p class="theme-pop-foot">选「跟随系统」时，会随 Windows 的深浅色自动切换；选择会随设置一起记住。</p>';
+    html += '</div><p class="theme-pop-foot">选「跟随系统」时，随 Windows 外观自动切换；选择会随设置记住。</p>';
     pop.innerHTML = html;
     [].forEach.call(pop.querySelectorAll('.theme-opt'), function (el) {
       el.addEventListener('click', function () {

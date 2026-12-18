@@ -69,11 +69,14 @@ check('固定数量进入图例脚注', /1<\/b> 个已固定/.test(await evalJs(
 const savedCfg = await evalJs(`JSON.parse(localStorage.getItem('desksort.mock.config')||'null')`);
 check('固定项已落盘配置', savedCfg && savedCfg.pinned && savedCfg.pinned.length === 1, JSON.stringify(savedCfg && savedCfg.pinned));
 
-// 4. 图例行可键盘聚焦，Enter 触发高亮
-await evalJs(`(function(){var r=document.querySelector('.legend-row');r.focus();r.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()`);
+// 4. 图例区单一 Tab 停靠（roving listitem），聚焦触发高亮，方向键组内移动（P2-7）
+await evalJs(`(function(){var r=document.querySelector('.legend-row');r.focus();})()`);
 await sleep(120);
-check('图例行有 tabindex 与 role', await evalJs(`(function(){var r=document.querySelector('.legend-row');return r.getAttribute('tabindex')==='0'&&r.getAttribute('role')==='button';})()`), '');
-check('图例 Enter 触发聚焦高亮', await evalJs(`document.getElementById('canvas').classList.contains('focusing')`), '');
+check('图例区为 list / listitem 且仅一个停靠点', await evalJs(`(function(){var box=document.getElementById('legendRows'),rows=[].slice.call(box.querySelectorAll('.legend-row'));return box.getAttribute('role')==='list'&&rows.every(function(r){return r.getAttribute('role')==='listitem'})&&rows.filter(function(r){return r.tabIndex===0}).length===1;})()`), '');
+check('图例聚焦触发联动高亮', await evalJs(`document.getElementById('canvas').classList.contains('focusing')`), '');
+await evalJs(`(function(){var r=document.querySelector('.legend-row');r.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));})()`);
+await sleep(80);
+check('方向键在组内移动停靠点', await evalJs(`(function(){var rows=[].slice.call(document.querySelectorAll('.legend-row'));return rows.filter(function(r){return r.tabIndex===0}).length===1&&rows[1].tabIndex===0;})()`), '');
 
 // 5. 视图尺度切换：放大模式铺满宽度
 await evalJs(`document.querySelector('.spacing button[data-fit="fill"]').click()`);

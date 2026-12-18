@@ -103,7 +103,7 @@ html[data-theme="lamp"] .history-row{box-shadow:0 1px 0 rgba(255,255,255,.02)}
 html[data-theme="lamp"] .about-card{background:var(--sheet)}
 html[data-theme="lamp"] .about-head{background:var(--paper)}
 html[data-theme="lamp"] .about-meta>div{background:var(--paper)}
-html[data-theme="lamp"] .cta:not(.is-done){box-shadow:0 10px 24px -12px rgb(226 104 68 / .55)}
+html[data-theme="lamp"] .cta:not(.is-done):not(:disabled){box-shadow:var(--sh-2)}
 html[data-theme="lamp"] .icon.is-pinned .tile{background:color-mix(in srgb, var(--ver) 12%, var(--tile-bg));border-color:color-mix(in srgb, var(--ver) 58%, transparent)}
 
 /* 果敢：纯白桌面块 + 深一档的刻线，让「白甲」从灰垫板上立起来 */
@@ -136,7 +136,7 @@ html.theme-anim *::after{
 .theme-btn:focus-visible{outline:2px solid var(--ver);outline-offset:2px}
 
 .theme-pop{position:absolute;top:calc(100% + 9px);right:-38px;width:268px;padding:6px;background:var(--sheet);border:1px solid var(--line);border-radius:var(--r-md);
-  box-shadow:0 22px 48px -24px rgb(var(--shade-rgb) / .58),0 2px 8px -4px rgb(var(--shade-rgb) / .2);z-index:70;
+  box-shadow:var(--sh-2);z-index:var(--z-menu);
   animation:themePopIn .16s var(--ease)}
 .theme-pop[hidden]{display:none}
 @keyframes themePopIn{from{opacity:0;transform:translateY(-4px) scale(.985)}to{opacity:1;transform:none}}
@@ -150,7 +150,7 @@ html.theme-anim *::after{
 .sw{flex:none;width:36px;height:27px;border-radius:var(--r-sm);border:1px solid rgba(21,35,27,.2);background:#EFF1E7;position:relative;overflow:hidden}
 .sw::before{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(21,35,27,.16) .7px, transparent .8px);background-size:5px 5px}
 .sw i{position:absolute;right:5px;bottom:4px;width:15px;height:17px;border-radius:3px;background:#FAFBF5;border:1px solid rgba(21,35,27,.18)}
-.sw b{position:absolute;left:6px;top:6px;width:6px;height:6px;border-radius:50%;background:#BF3A1B;z-index:1}
+.sw b{position:absolute;left:6px;top:6px;width:6px;height:6px;border-radius:50%;background:#BF3A1B;z-index:var(--z-block)}
 .sw-lamp{background:#0F1613;border-color:rgba(234,231,214,.26)}
 .sw-lamp::before{background-image:radial-gradient(rgba(234,231,214,.16) .7px, transparent .8px)}
 .sw-lamp i{background:#1B2723;border-color:rgba(234,231,214,.24)}
@@ -171,7 +171,7 @@ html.theme-anim *::after{
 .theme-opt .tk{flex:none;width:14px;height:14px;color:var(--ver);opacity:0}
 .theme-opt[aria-checked="true"] .tk{opacity:1}
 .theme-opt[aria-checked="true"] .theme-opt-tx strong{font-weight:600}
-.theme-pop-foot{margin:5px 4px 1px;padding:8px 6px 3px;border-top:1px solid var(--line-soft);font-size:var(--fs1);line-height:1.55;color:var(--ink-2)}
+.theme-pop-foot{margin:5px 4px 1px;padding:8px 6px 3px;border-top:1px solid var(--line-soft);font-size:var(--fs1);line-height:1.55;color:var(--ink-2);text-wrap:pretty}
 
 @media (max-width:680px){
   .theme-wrap{margin-left:0}

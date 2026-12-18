@@ -5,6 +5,7 @@ use std::ffi::c_void;
 
 pub type HWND = *mut c_void;
 pub type HANDLE = *mut c_void;
+pub type HKEY = *mut c_void;
 pub type HICON = *mut c_void;
 pub type HBITMAP = *mut c_void;
 pub type HDC = *mut c_void;
@@ -285,6 +286,19 @@ extern "system" {
     pub fn DwmSetWindowAttribute(hwnd: HWND, dw_attribute: u32, pv_attribute: *const c_void, cb_attribute: u32) -> HRESULT;
 }
 
+#[link(name = "advapi32")]
+extern "system" {
+    pub fn RegGetValueW(
+        hkey: HKEY,
+        lp_sub_key: PCWSTR,
+        lp_value: PCWSTR,
+        dw_flags: u32,
+        pdw_type: *mut u32,
+        pv_data: *mut c_void,
+        pcb_data: *mut u32,
+    ) -> i32;
+}
+
 /// 把字符串转成以 0 结尾的 UTF-16 缓冲。
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -457,8 +471,8 @@ pub fn work_area_and_origin(lv: HWND) -> (RECT, POINT) {
     }
 }
 
-/// 把窗口圆角和描边换成稿纸风格。
-pub fn dress_window(hwnd: HWND) {
+/// 把窗口圆角和描边换成当前主题的配色（border_rgb 为 [R, G, B]）。
+pub fn dress_window(hwnd: HWND, border_rgb: [u8; 3]) {
     unsafe {
         let pref = DWMWCP_ROUND;
         DwmSetWindowAttribute(
@@ -467,8 +481,32 @@ pub fn dress_window(hwnd: HWND) {
             &pref as *const i32 as *const c_void,
             std::mem::size_of::<i32>() as u32,
         );
-        // #C3CEB8 → COLORREF (0x00BBGGRR)
-        let border: u32 = 0x00B8_CE_C3;
+        // COLORREF 是 0x00BBGGRR
+        let border: u32 =
+            ((border_rgb[2] as u32) << 16) | ((border_rgb[1] as u32) << 8) | border_rgb[0] as u32;
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const u32 as *const c_void, 4);
+    }
+}
+
+/// Windows「应用使用浅色模式」偏好：AppsUseLightTheme == 0 表示深色。
+/// 读不到（旧系统 / 注册表受限）时按浅色处理。
+pub fn system_prefers_dark() -> bool {
+    const HKEY_CURRENT_USER: usize = 0x8000_0001;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    unsafe {
+        let sub = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        let val = wide("AppsUseLightTheme");
+        let mut data: u32 = 1;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        let hr = RegGetValueW(
+            HKEY_CURRENT_USER as HKEY,
+            sub.as_ptr(),
+            val.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            &mut data as *mut u32 as *mut c_void,
+            &mut size,
+        );
+        hr == 0 && data == 0
     }
 }

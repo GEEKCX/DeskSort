@@ -1,6 +1,6 @@
 [package]
 name = "desksort"
-version = "0.2.0"
+version = "0.2.1"
 description = "桌序 DeskSort — Windows 桌面图标排序管理器"
 authors = ["tony·黄"]
 edition = "2021"

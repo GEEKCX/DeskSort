@@ -78,11 +78,10 @@ check('撤销按钮 tooltip 含 Ctrl+Z', /Ctrl\+Z/.test(await evalJs(`document.g
 check('整理前视图有 tooltip', (await evalJs(`document.getElementById('tglBefore').title`)).length > 0, '');
 check('分组框开关有 tooltip', (await evalJs(`document.getElementById('zoneSwitch').title`)).length > 0, '');
 
-// 6. 印章样式：钉在预览框可见区中心（R4 起不再挂在超长画布 30% 处），动画定义在 is-applied 态
-const stampCss = await evalJs(`(function(){var s=document.getElementById('stamp');var c=getComputedStyle(s);var sf=document.getElementById('surface');return {leftPx:parseFloat(c.left),surfW:sf.clientWidth,topPx:parseFloat(c.top),surfH:sf.clientHeight,inSurface:sf.contains(s),inCanvas:document.getElementById('canvas').contains(s)};})()`);
+// 6. 印章样式：P2-1 起收成右下角页脚小钤（不再压画布中心图标），动画定义在 is-applied 态
+const stampCss = await evalJs(`(function(){var s=document.getElementById('stamp');var c=getComputedStyle(s);var sf=document.getElementById('surface');return {rightPx:parseFloat(c.right),bottomPx:parseFloat(c.bottom),inSurface:sf.contains(s),inCanvas:document.getElementById('canvas').contains(s)};})()`);
 check('印章挂在预览框上而非画布内', stampCss.inSurface && !stampCss.inCanvas, JSON.stringify(stampCss));
-check('印章水平居中于预览框', Math.abs(stampCss.leftPx - stampCss.surfW / 2) < 3, JSON.stringify(stampCss));
-check('印章垂直居中于预览框', Math.abs(stampCss.topPx - stampCss.surfH / 2) < 3, 'top=' + stampCss.topPx.toFixed(0) + '/' + stampCss.surfH);
+check('印章钉在预览框右下角', stampCss.rightPx > 0 && stampCss.rightPx < 40 && stampCss.bottomPx > 0 && stampCss.bottomPx < 40, JSON.stringify(stampCss));
 // 印章弹入动画：验证 CSS 规则存在（mock 截图模式会强制关闭动画，运行时测不到）
 const stampAnimRule = await evalJs(`(function(){var found='';for(var ss of document.styleSheets){try{for(var r of ss.cssRules){if(r.selectorText&&r.selectorText.indexOf('.is-applied .stamp')>=0)found+=r.style.animation||r.style.animationName||'';}}catch(e){}}return found;})()`);
 check('印章缩放弹入动画已定义', /stampIn/.test(stampAnimRule), stampAnimRule);

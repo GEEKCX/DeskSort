@@ -10,7 +10,77 @@ use desktop::{ApplyOut, MetricsOut, MoveIn, SavedSnapshot, ScanOut, UndoOut};
 use history::HistoryEntry;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{LogicalSize, Manager, PhysicalPosition, State};
+
+/// 主题生效值：system 按 Windows 深浅色偏好解析为 pine / lamp；未知值同样回落到系统偏好。
+fn resolve_theme(theme: &str) -> &'static str {
+    match theme {
+        "pine" => "pine",
+        "lamp" => "lamp",
+        "gallant" => "gallant",
+        _ => if win32::system_prefers_dark() { "lamp" } else { "pine" },
+    }
+}
+
+/// 原生窗口外观：DWM 边框色 [R,G,B] 与首帧底色 [R,G,B,A]，与 theme.css 的三套主题一一对应。
+fn theme_native(eff: &str) -> ([u8; 3], [u8; 4]) {
+    match eff {
+        "lamp" => ([0x2A, 0x3A, 0x32], [0x0F, 0x16, 0x13, 0xFF]),
+        "gallant" => ([0xC9, 0xD3, 0xE2], [0xFF, 0xFF, 0xFF, 0xFF]),
+        _ => ([0xC3, 0xCE, 0xB8], [0xEF, 0xF1, 0xE7, 0xFF]),
+    }
+}
+
+/// 默认窗口的期望逻辑尺寸（大屏上限）。
+const WIN_PREF_W: f64 = 1480.0;
+const WIN_PREF_H: f64 = 930.0;
+/// 缩放后窗口仍可用的逻辑下限（与 tauri.conf.json 的 minWidth / minHeight 一致）。
+const WIN_MIN_W: f64 = 940.0;
+const WIN_MIN_H: f64 = 520.0;
+/// 启动时最多占主屏工作区的 92%，四周留出余量。
+const WIN_WORK_RATIO: f64 = 0.92;
+
+#[derive(Debug, Clone, Copy)]
+struct WindowFit {
+    w: f64,
+    h: f64,
+    x: i32,
+    y: i32,
+}
+
+/// 按主屏工作区（物理像素）与缩放比收敛初始窗口：不超过 1480×930（逻辑），
+/// 也不超过工作区的 92%，并在工作区内居中。高 DPI 小屏（如 1920×1080@150%、
+/// 1366×768@125%）上默认窗口与最小窗口都不会再顶出屏幕。
+fn fit_window(work_x: i32, work_y: i32, work_w: u32, work_h: u32, scale: f64) -> WindowFit {
+    let s = if scale.is_finite() && scale > 0.25 { scale } else { 1.0 };
+    let avail_w = work_w as f64 * WIN_WORK_RATIO / s;
+    let avail_h = work_h as f64 * WIN_WORK_RATIO / s;
+    let w = WIN_PREF_W.min(avail_w).max(WIN_MIN_W);
+    let h = WIN_PREF_H.min(avail_h).max(WIN_MIN_H);
+    let pw = (w * s).round() as i32;
+    let ph = (h * s).round() as i32;
+    let x = if pw >= work_w as i32 {
+        work_x
+    } else {
+        work_x + (work_w as i32 - pw) / 2
+    };
+    let y = if ph >= work_h as i32 {
+        work_y
+    } else {
+        work_y + (work_h as i32 - ph) / 2
+    };
+    WindowFit { w, h, x, y }
+}
+
+/// 把主题套到原生窗口上：圆角边框描边 + WebView 首帧底色，
+/// 避免切到深色后窗口外沿仍露出松烟的灰绿描边，或首帧前闪一下浅米色。
+fn apply_native_theme(win: &tauri::WebviewWindow, eff: &str) {
+    let (border, bg) = theme_native(eff);
+    if let Ok(hwnd) = win.hwnd() {
+        win32::dress_window(hwnd.0 as *mut std::ffi::c_void, border);
+    }
+    let _ = win.set_background_color(Some(tauri::window::Color(bg[0], bg[1], bg[2], bg[3])));
+}
 
 /// 桌面整理的状态与动作核心（不依赖 Tauri，可在命令行测试里直接驱动）。
 struct Core {
@@ -190,6 +260,13 @@ fn load_config() -> Result<DeskConfig, String> {
 #[tauri::command]
 fn save_config(cfg: DeskConfig) -> Result<(), String> {
     config::save(&cfg)
+}
+
+/// 前端主题变化时同步原生窗口：DWM 边框色与首帧底色跟随松烟 / 青灯 / 果敢。
+/// system 由后端按 Windows 深浅色偏好解析，与 theme.js 的 effective() 规则一致。
+#[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, theme: String) {
+    apply_native_theme(&window, resolve_theme(&theme));
 }
 
 /// 命令行自检：确认设置能写入、读回，且图钉与场景顺序完整保留。
@@ -503,19 +580,89 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             scan_desktop, desk_metrics, apply_layout, undo_layout,
             list_history, restore_history, clear_history,
-            load_config, save_config
+            load_config, save_config, set_window_theme
         ])
         .setup(|app| {
-            #[cfg(target_os = "windows")]
-            {
-                if let Some(win) = app.get_webview_window("main") {
-                    if let Ok(hwnd) = win.hwnd() {
-                        win32::dress_window(hwnd.0 as *mut std::ffi::c_void);
-                    }
+            if let Some(win) = app.get_webview_window("main") {
+                // P0-1 · 启动时按主屏工作区与 DPI 收敛窗口尺寸并居中，避免高 DPI 小屏顶出屏幕
+                if let Ok(Some(mon)) = win.primary_monitor() {
+                    let wa = mon.work_area();
+                    let fit = fit_window(
+                        wa.position.x,
+                        wa.position.y,
+                        wa.size.width,
+                        wa.size.height,
+                        mon.scale_factor(),
+                    );
+                    let _ = win.set_size(LogicalSize::new(fit.w, fit.h));
+                    let _ = win.set_position(PhysicalPosition::new(fit.x, fit.y));
                 }
+                // 启动时先按已保存的配置套一次原生外观；跟随系统时按 Windows 深浅色偏好解析
+                let theme = config::load().map(|c| c.theme).unwrap_or_else(|_| "system".into());
+                apply_native_theme(&win, resolve_theme(&theme));
             }
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_theme_matches_css_tokens() {
+        assert_eq!(theme_native("pine"), ([0xC3, 0xCE, 0xB8], [0xEF, 0xF1, 0xE7, 0xFF]));
+        assert_eq!(theme_native("lamp"), ([0x2A, 0x3A, 0x32], [0x0F, 0x16, 0x13, 0xFF]));
+        assert_eq!(theme_native("gallant"), ([0xC9, 0xD3, 0xE2], [0xFF, 0xFF, 0xFF, 0xFF]));
+    }
+
+    #[test]
+    fn resolve_theme_keeps_explicit_and_resolves_system() {
+        assert_eq!(resolve_theme("pine"), "pine");
+        assert_eq!(resolve_theme("lamp"), "lamp");
+        assert_eq!(resolve_theme("gallant"), "gallant");
+        let sys = resolve_theme("system");
+        assert!(sys == "pine" || sys == "lamp", "unexpected system theme: {sys}");
+        let unknown = resolve_theme("neon");
+        assert!(unknown == "pine" || unknown == "lamp");
+    }
+
+    #[test]
+    fn window_fit_respects_work_area_and_dpi() {
+        // (工作区宽, 高, 缩放, 期望逻辑宽, 期望逻辑高)
+        let cases = [
+            // 1920×1080 @150%：工作区约 1920×1040 物理像素
+            (1920u32, 1040u32, 1.5f64, 1177.6, 637.87),
+            // 1366×768 @125%：工作区约 1366×720 物理像素
+            (1366, 720, 1.25, 1005.38, 529.92),
+            // 1366×768 @100%
+            (1366, 728, 1.0, 1256.72, 669.76),
+            // 2560×1440 @100%：取默认上限
+            (2560, 1400, 1.0, 1480.0, 930.0),
+        ];
+        for (ww, wh, s, want_w, want_h) in cases {
+            let f = fit_window(0, 0, ww, wh, s);
+            assert!((f.w - want_w).abs() < 0.2, "w {} vs {}", f.w, want_w);
+            assert!((f.h - want_h).abs() < 0.2, "h {} vs {}", f.h, want_h);
+            assert!(f.w >= WIN_MIN_W && f.h >= WIN_MIN_H);
+            assert!(f.w <= WIN_PREF_W && f.h <= WIN_PREF_H);
+            let pw = (f.w * s).round() as i32;
+            let ph = (f.h * s).round() as i32;
+            assert!(pw <= ww as i32 && ph <= wh as i32, "physical {}x{} > work {}x{}", pw, ph, ww, wh);
+            assert!(f.x >= 0 && f.y >= 0);
+            assert!(f.x + pw <= ww as i32 && f.y + ph <= wh as i32);
+        }
+        // 大屏下居中；带任务栏时上下留白对称
+        let big = fit_window(0, 0, 2560, 1400, 1.0);
+        assert_eq!((big.x, big.y), ((2560 - 1480) / 2, (1400 - 930) / 2));
+        // 副屏位于主屏左侧（负坐标）时，窗口也留在那块工作区内
+        let left = fit_window(-1920, 0, 1920, 1040, 1.0);
+        assert!(left.x >= -1920 && left.x + 1480 <= 0);
+        // 极小工作区：不小于最小尺寸，左上角贴住工作区原点，不跑到屏幕外
+        let tiny = fit_window(10, 20, 900, 480, 1.0);
+        assert_eq!((tiny.w, tiny.h), (WIN_MIN_W, WIN_MIN_H));
+        assert_eq!((tiny.x, tiny.y), (10, 20));
+    }
 }

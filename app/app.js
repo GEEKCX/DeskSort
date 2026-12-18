@@ -171,8 +171,22 @@
     aboutOpen: false,
     editingRule: null,
     canUndo: false,
-    busy: true
+    busy: true,
+    busyLabel: '正在读取桌面…',
+    applying: false
   };
+
+  // P0-2 · 区分「读取 / 还原」与「正在落位」：只有落位阶段才显示进度线与对应文案
+  function beginBusy(label, isApplying) {
+    state.busy = true;
+    state.busyLabel = label || '正在读取桌面…';
+    state.applying = !!isApplying;
+  }
+  function endBusy() {
+    state.busy = false;
+    state.applying = false;
+    state.busyLabel = '正在读取桌面…';
+  }
 
   // ── 真实桌面数据 ────────────────────────────────────────────────
   var ITEMS = [];        // {id(=index), index, name, kind, ext, mtime, path, icon, x, y}
@@ -185,11 +199,14 @@
   var ruleList = document.getElementById('ruleList');
   var addBtn = document.getElementById('addBtn');
   var pop = document.getElementById('pop');
+  var popReturn = null;
   var canvas = document.getElementById('canvas');
   var surface = document.getElementById('surface');
   var surfaceView = document.getElementById('surfaceView') || surface;
+  var rulesPanel = document.querySelector('.rules-panel');
   var legendEl = document.getElementById('legend');
   var legendRows = document.getElementById('legendRows');
+  var legendFocusId = null; // P2-7 · 图例区单一 Tab 停靠，方向键在组内移动
   var legendFoot = document.getElementById('legendFoot');
   var stampTime = document.getElementById('stampTime');
   var viewToggle = document.getElementById('viewToggle');
@@ -205,8 +222,11 @@
   var historyBox = document.getElementById('historyBox');
   var onboard = document.getElementById('onboard');
   var onboardClose = document.getElementById('onboardClose');
+  var onboardThird = document.getElementById('onboardThird');
 
   var iconEls = new Map();
+  var rovingId = null;
+  var ARROW_DIR = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
   var blockEl = null;
   var bandsEl = null;
   var chipsEl = null;
@@ -789,6 +809,8 @@
       if (!el) return;
       var pinned = isPinned(it);
       el.classList.toggle('is-pinned', pinned);
+      el.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+      el.setAttribute('aria-label', '固定「' + it.name + '」，留在原位不参与整理');
       var pinBtn = el.querySelector('.pin');
       if (pinBtn) {
         pinBtn.setAttribute('aria-pressed', pinned ? 'true' : 'false');
@@ -831,6 +853,9 @@
 
     app.classList.toggle('view-before', before);
     syncActions();
+    // 键盘切换固定后 paint() 开头会先清掉聚焦高亮，这里按仍持有的图标焦点补回来
+    var ae = document.activeElement;
+    if (ae && ae.classList && ae.classList.contains('icon') && canvas.contains(ae) && state.view === 'after' && !drag) focusRule(ae.dataset.rule);
   }
 
   function syncActions() {
@@ -840,10 +865,14 @@
     app.classList.toggle('is-applied', isDone);
     app.classList.toggle('is-busy', state.busy);
     ctaBtn.classList.toggle('is-done', isDone);
-    ctaBtn.classList.toggle('is-applying', state.busy);
+    ctaBtn.classList.toggle('is-applying', state.busy && state.applying);
     ctaBtn.disabled = state.busy || isDone || !ITEMS.length || over;
+    // P2-5 · 空桌面时「就按这样整理」本就禁用，上手条第三步不能引导去点它
+    var onboardEmpty = !ITEMS.length && !!scan;
+    app.classList.toggle('onboard-empty', onboardEmpty);
+    onboardThird.textContent = onboardEmpty ? '扫描到图标后，就能按规则整理' : '点「就按这样整理」完成';
     ctaBtn.innerHTML = state.busy
-      ? '<span>正在按规则落位…</span>'
+      ? '<span>' + esc(state.busyLabel) + '</span>'
       : isDone
         ? icon('check', 15, 2.3) + '<span>已整理</span>'
         : over
@@ -854,12 +883,14 @@
       ? '撤销整理（Ctrl+Z）· 暂无可撤销的整理'
       : '撤销整理，回到整理前的位置（Ctrl+Z）';
     ctaBtn.title = state.busy
-      ? '正在整理，请稍候'
+      ? (state.applying ? '正在按规则把图标摆到预览位置，请稍候' : '正在读取或还原桌面，请稍候')
       : isDone
         ? '已按当前预览整理完成'
         : over
           ? '图标数超过网格容量，无法整理'
-          : '按当前预览把桌面图标排好';
+          : !ITEMS.length
+            ? '桌面上没有可整理的图标'
+            : '按当前预览把桌面图标排好';
     var note;
     if (!scan) {
       note = '正在读取桌面…';
@@ -884,6 +915,37 @@
   }
 
   // ── 图标元素 ────────────────────────────────────────────────────
+  // P1-1 · 预览区只保留一个 Tab 停靠点（roving tabindex）：Tab 进出整块预览，
+  // 方向键在图标间按位置移动，回车 / 空格切换该图标的图钉；图钉按钮退为纯指针命中区。
+  function findIcon(id) {
+    var key = String(id), found = null;
+    iconEls.forEach(function (el, k) { if (String(k) === key) found = el; });
+    return found;
+  }
+  function setRoving(id) {
+    var target = findIcon(id);
+    if (!target) return; // id 可能是 0，不能用 !id 判空
+    rovingId = String(id);
+    iconEls.forEach(function (el, key) { el.tabIndex = String(key) === rovingId ? 0 : -1; });
+  }
+  function iconCenter(el) {
+    var r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  function nearestIconInDir(fromEl, dx, dy) {
+    var a = iconCenter(fromEl), best = null, bestScore = Infinity;
+    iconEls.forEach(function (el) {
+      if (el === fromEl) return;
+      var b = iconCenter(el), ddx = b.x - a.x, ddy = b.y - a.y;
+      var along = ddx * dx + ddy * dy;
+      if (along <= 3) return;
+      var side = Math.abs(ddx * dy) + Math.abs(ddy * dx);
+      if (side > along * 2.2) return; // 只认同行 / 同列的近邻，不跨列乱跳
+      var score = along + side * 2.4;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    return best;
+  }
   function rebuildIcons() {
     hideIconTip();
     hidePinHint();
@@ -895,7 +957,9 @@
       el.dataset.id = it.id;
       el.dataset.rule = '';
       el.dataset.sub = (it.ext || '').toLowerCase();
-      el.title = it.name + (it.ext ? ' · .' + it.ext : '') + '（悬停色带或左侧规则可查看分组）';
+      el.tabIndex = -1;
+      el.setAttribute('role', 'button');
+      el.title = it.name + (it.ext ? ' · .' + it.ext : '') + '（方向键移动，回车固定或松开）';
       var inner;
       if (it.icon) {
         inner = '<img class="app-icon" alt="" draggable="false" src="' + it.icon + '">';
@@ -905,10 +969,13 @@
       var pin = document.createElement('button');
       pin.type = 'button';
       pin.className = 'pin';
+      pin.tabIndex = -1;
+      pin.setAttribute('aria-hidden', 'true');
       pin.innerHTML = icon('pin', 11, 2);
       pin.addEventListener('click', function (e) {
         e.stopPropagation();
         togglePin(it);
+        try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
       });
       el.innerHTML = '<span class="tile">' + inner + '</span><span class="icon-label">' + esc(it.name) + '</span>';
       el.appendChild(pin);
@@ -916,9 +983,31 @@
         if (state.view === 'after' && !drag) focusRule(el.dataset.rule);
       });
       el.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+          e.preventDefault();
+          togglePin(it);
+          return;
+        }
+        var dir = ARROW_DIR[e.key];
+        if (!dir) return;
+        var next = nearestIconInDir(el, dir[0], dir[1]);
+        if (next) {
+          e.preventDefault();
+          setRoving(next.dataset.id);
+          next.focus();
+        }
+      });
+      el.addEventListener('focus', function () {
+        setRoving(it.id);
+        if (state.view === 'after' && !drag) focusRule(el.dataset.rule);
+      });
+      el.addEventListener('blur', function () { if (!drag) clearFocus(); });
       canvas.appendChild(el);
       iconEls.set(it.id, el);
     });
+    if (!rovingId || !findIcon(rovingId)) rovingId = ITEMS.length ? String(ITEMS[0].id) : null;
+    if (rovingId) setRoving(rovingId);
   }
 
   function initStage() {
@@ -938,6 +1027,10 @@
     var order = activeOrder();
     var g = computeGroups();
     legendRows.innerHTML = '';
+    legendRows.setAttribute('role', 'list');
+    legendRows.setAttribute('aria-label', '分组图例，方向键逐组查看');
+    if (legendFocusId && order.indexOf(legendFocusId) < 0) legendFocusId = null;
+    var legendRowEls = [];
     order.forEach(function (rid) {
       var meta = ruleMeta(rid);
       if (!meta) return;
@@ -950,24 +1043,40 @@
       row.innerHTML = '<i class="legend-dot" style="background:' + color + '"></i>' +
         '<span class="legend-name">' + esc(meta.short || meta.name) + '</span>' +
         '<span class="legend-num">' + n + '</span>';
-      row.tabIndex = 0;
-      row.setAttribute('role', 'button');
-      row.setAttribute('aria-label', meta.name + '，' + n + ' 个图标，聚焦这一组');
+      // P2-7 · roving tabindex：整组只占 1 个 Tab 停靠点，方向键在组内移动，悬停/聚焦联动高亮
+      row.tabIndex = rid === (legendFocusId || order[0]) ? 0 : -1;
+      row.setAttribute('role', 'listitem');
+      row.setAttribute('aria-label', meta.name + '，' + n + ' 个图标');
       row.addEventListener('mouseenter', function () { if (state.view === 'after' && !drag) focusRule(rid); });
       row.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
-      row.addEventListener('focus', function () { if (state.view === 'after' && !drag) focusRule(rid); });
+      row.addEventListener('focus', function () {
+        legendFocusId = rid;
+        legendRowEls.forEach(function (r) { r.tabIndex = r.dataset.rule === rid ? 0 : -1; });
+        if (!drag) focusRule(rid);
+      });
       row.addEventListener('blur', function () { if (!drag) clearFocus(); });
       row.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusRule(rid); }
+        var idx = legendRowEls.indexOf(row);
+        var next = null;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = legendRowEls[(idx + 1) % legendRowEls.length];
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = legendRowEls[(idx - 1 + legendRowEls.length) % legendRowEls.length];
+        if (next) { e.preventDefault(); next.focus(); }
       });
+      legendRowEls.push(row);
       legendRows.appendChild(row);
     });
     var total = ITEMS.length;
     var pinCount = ITEMS.filter(isPinned).length;
     var cols = lastLayout ? lastLayout.cols : 0;
     var rows = lastLayout ? lastLayout.rows : 0;
-    legendFoot.innerHTML = '共 <b>' + total + '</b> 个图标 · <b>' + cols + ' 列 × ' + rows + ' 行</b><br>先竖后横，填满一列再换下一列。' +
-      (pinCount ? '<br>其中 <b>' + pinCount + '</b> 个已固定，原位不动。' : '');
+    // P1-4 · 每行一个短语，窄栏（1280 宽下图例 168px）也不会把「列。」这类单字甩到下一行
+    // P2-5 · 0 图标时「0 个图标 · 1 列 × 1 行」没有意义，给一句空态说明
+    legendFoot.innerHTML = !total
+      ? '<span class="lf">桌面暂时没有图标，扫描后这里会显示分组。</span>'
+      : '<span class="lf">共 <b>' + total + '</b> 个图标</span>' +
+        '<span class="lf"><b>' + cols + ' 列 × ' + rows + ' 行</b></span>' +
+        '<span class="lf">先竖后横，逐列填满</span>' +
+        (pinCount ? '<span class="lf">其中 <b>' + pinCount + '</b> 个已固定</span>' : '');
   }
 
   function focusRule(rid) {
@@ -1097,7 +1206,10 @@
       var rm = el.querySelector('[data-remove]');
       if (rm) rm.addEventListener('click', function () { removeRule(rid); });
       var eb = el.querySelector('[data-edit]');
-      if (eb) eb.addEventListener('click', function () { editCustomRule(rid); });
+      if (eb) eb.addEventListener('click', function (e) {
+        e.stopPropagation(); // 弹层从规则行里打开，别被 document 的「点外面收起」立刻关掉
+        editCustomRule(rid);
+      });
       el.querySelector('.grip').addEventListener('pointerdown', function (e) { startDrag(e, rid, el); });
       el.addEventListener('mouseenter', function () { if (!drag) focusRule(rid); });
       el.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
@@ -1180,17 +1292,21 @@
     });
     state.sorts[rid] = { by: 'name', sub: true, order: [] };
     state.popOpen = false;
+    popReturn = null;
     barFlash = '';
     renderRules();
     paint();
     saveConfig();
     announce('已加入「' + ruleMeta(rid).name + '」，排在「其他」前面。');
+    // 选项按钮随弹层收起而隐藏，焦点回到稳定可见的触发按钮
+    if (addBtn) addBtn.focus();
   }
 
   // 编辑自建规则：复用「加规则」弹层，预填原条件，保存时原地更新
   function editCustomRule(rid) {
     var rule = customRule(rid);
     if (!rule) return;
+    popReturn = document.activeElement && document.activeElement !== document.body ? document.activeElement : addBtn;
     state.editingRule = rid;
     state.popOpen = true;
     syncPop();
@@ -1226,29 +1342,79 @@
       rule.name = name; rule.keywords = kws; rule.exts = exts;
       state.editingRule = null;
       state.popOpen = false;
+      popReturn = null;
       state.expanded = null;
       barFlash = '';
       renderRules();
       paint();
       saveConfig();
       announce('「' + name + '」的条件已更新，命中 ' + hitTest(kws, exts).length + ' 个图标。');
+      var row = ruleList.querySelector('.rule[data-id="' + rid + '"] .rule-toggle');
+      if (row) row.focus();
     });
     nameI.focus();
   }
 
+  // P1-2 · 自建规则弹层收起：可选把焦点还给打开它的触发按钮（Esc / Shift+Tab 边界）
+  function closePop(returnFocus) {
+    if (!state.popOpen) return;
+    state.popOpen = false;
+    state.editingRule = null;
+    syncPop();
+    if (!returnFocus) { popReturn = null; return; }
+    var back = popReturn && document.contains(popReturn) && popReturn.offsetParent !== null ? popReturn : addBtn;
+    popReturn = null;
+    try { back.focus(); } catch (err) { addBtn.focus(); }
+  }
+  // 弹层关闭后 Tab 应自然落到它后面最近的可聚焦元素（设计稿里是「整理记录」）
+  function nextTabbableAfter(el) {
+    var f = [].slice.call(document.querySelectorAll('button,summary,input,select,textarea,a[href],[tabindex]')).filter(function (x) {
+      return !x.disabled && x.tabIndex >= 0 && x.offsetParent !== null && !x.closest('[inert]');
+    });
+    for (var i = 0; i < f.length; i++) {
+      if (f[i] !== el && (f[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)) return f[i];
+    }
+    return null;
+  }
+  pop.addEventListener('keydown', function (e) {
+    if (e.key !== 'Tab' || !state.popOpen) return;
+    var f = [].slice.call(pop.querySelectorAll('button,input')).filter(function (x) { return !x.disabled && x.offsetParent !== null; });
+    if (!f.length) return;
+    var first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      closePop(true);
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      var anchor = last;
+      closePop(false);
+      var nx = nextTabbableAfter(anchor);
+      if (nx) nx.focus();
+    }
+  });
+  pop.addEventListener('focusout', function (e) {
+    if (!state.popOpen) return;
+    var to = e.relatedTarget;
+    if (!to) return; // 点空白等不可聚焦区域时交给 document click 收起
+    if (pop.contains(to) || to === addBtn) return;
+    closePop(false);
+  });
   function syncPop() {
     addBtn.setAttribute('aria-expanded', state.popOpen ? 'true' : 'false');
     pop.hidden = !state.popOpen;
     if (!state.popOpen) return;
     var order = activeOrder();
-    var html = '<div class="pop-cap">自建规则排在最前面，优先于内置分类</div>';
+    var editing = !!state.editingRule;
+    var html = '<div class="pop-head"><b id="popHeadTitle">' + (editing ? '编辑自建规则' : '再加一条规则') + '</b>' +
+      '<span id="popHeadHint">' + (editing ? '改条件' : '自建 · 优先匹配') + '</span></div>' +
+      '<div class="pop-cap">自建规则排在最前面，优先于内置分类</div>';
     ADD_TPL.forEach(function (t) {
       var added = order.indexOf(t.id) >= 0;
       var n = ITEMS.filter(function (it) { return it.kind === t.id; }).length;
       html += '<button class="pop-opt" type="button" data-add="' + t.id + '"' + (added ? ' disabled' : '') + '>' +
         '<span class="g">' + icon(RULE_GLYPH[t.id], 16, 1.6) + '</span>' +
         '<span class="tx"><span class="t1">' + t.title + '</span><span class="t2">' + t.desc + '</span></span>' +
-        '<span class="tag">' + (added ? '已加入' : n + ' 个可归入') + '</span></button>';
+        '<span class="tag' + (!n ? ' is-zero' : '') + '">' + (added ? '已加入' : n + ' 个可归入') + '</span></button>';
     });
     html += '<div class="pop-div"></div>' +
       '<div class="pop-cap">或者，按名字 / 格式自己定一条</div>' +
@@ -1256,7 +1422,7 @@
         '<label class="cr-field"><span>规则名</span><input id="crName" type="text" maxlength="12" placeholder="例如：截图、合同、临时文件"></label>' +
         '<label class="cr-field"><span>文件名含</span><input id="crKw" type="text" placeholder="截图, 临时, Screenshot"></label>' +
         '<label class="cr-field"><span>扩展名</span><input id="crExt" type="text" placeholder="png, jpg, pdf"></label>' +
-        '<div class="cr-hit" id="crHit">填入条件后，这里会试算会命中哪些图标。</div>' +
+        '<div class="cr-hit" id="crHit" role="status" aria-live="polite">填入条件后，这里会试算会命中哪些图标。</div>' +
         '<button class="cr-save" id="crSave" type="button" disabled>建立这条规则</button>' +
       '</div>';
     pop.innerHTML = html;
@@ -1304,6 +1470,9 @@
       saveConfig();
       var hits = hitTest(kws, exts).length;
       announce('已建立「' + name + '」规则，命中 ' + hits + ' 个图标，排在最前面优先匹配。');
+      popReturn = null;
+      var created = ruleList.querySelector('.rule[data-id="' + id + '"] .rule-toggle');
+      if (created) created.focus();
     });
     recalc();
   }
@@ -1403,7 +1572,7 @@
     }
 
     state.canUndo = !!data.canUndo;
-    state.busy = false;
+    endBusy();
   }
 
   // ── 整理记录：每次整理留一份可回去的位置，按稿纸日期签呈现 ──────
@@ -1421,6 +1590,7 @@
   }
   function renderHistory() {
     if (!historyList) return;
+    clearConfirm();
     historyCount.textContent = history.length + ' 条';
     // R2 · 折叠态给出最近一次整理时间，展开态独立滚动不撑爆左栏（R4 精简为「最近 …」）
     if (historyBox) {
@@ -1438,10 +1608,12 @@
     }
     var html = '';
     history.forEach(function (h, i) {
-      var short = fmtHistoryTime(h.ts).split(' ');
-      html += '<div class="history-row" data-id="' + esc(h.id) + '">' +
+      var full = fmtHistoryTime(h.ts);
+      var short = full.split(' ');
+      // P2-9 · 日期由印章承担，行内只留时刻；完整日期放进 title，不丢信息
+      html += '<div class="history-row" data-id="' + esc(h.id) + '" title="整理于 ' + esc(full) + '">' +
         '<span class="history-seal" aria-hidden="true">' + esc(short[0]) + '</span>' +
-        '<span class="history-info"><span class="history-time">' + esc(fmtHistoryTime(h.ts)) + (i === 0 ? ' · 最近' : '') + '</span>' +
+        '<span class="history-info"><span class="history-time">' + esc(short[1]) + (i === 0 ? ' · 最近' : '') + '</span>' +
         '<span class="history-label">' + esc(h.label || '') + '</span></span>' +
         '<button class="history-back" type="button" data-back="' + esc(h.id) + '"' + (state.busy ? ' disabled' : '') +
         ' title="回到这次整理之前">回到这里</button></div>';
@@ -1449,15 +1621,51 @@
     html += '<div class="history-foot"><button class="history-clear" id="historyClear" type="button">清空记录</button></div>';
     historyList.innerHTML = html;
     historyList.querySelectorAll('[data-back]').forEach(function (b) {
-      b.addEventListener('click', function () { doRestoreHistory(b.dataset.back); });
+      b.addEventListener('click', function () {
+        if (state.busy) return;
+        armConfirm(b, 'restore:' + b.dataset.back, '回到这里', function () { doRestoreHistory(b.dataset.back); });
+      });
     });
     var clear = historyList.querySelector('#historyClear');
-    if (clear) clear.addEventListener('click', doClearHistory);
+    if (clear) clear.addEventListener('click', function () {
+      armConfirm(clear, 'clear', '清空记录', doClearHistory);
+    });
+  }
+
+  // 「回到这里」「清空记录」都会改桌面或抹掉可撤销记录：行内两步确认，不弹窗；
+  // 第一次点击后按钮变为「再点一次确认」，3 秒无操作（或按 Esc / 点其它按钮）自动复位。
+  var confirmPending = null;
+  function clearConfirm() {
+    if (!confirmPending) return;
+    var p = confirmPending;
+    confirmPending = null;
+    window.clearTimeout(p.timer);
+    if (p.btn && p.btn.isConnected) {
+      p.btn.textContent = p.label;
+      p.btn.classList.remove('is-confirm');
+      p.btn.removeAttribute('aria-label');
+    }
+  }
+  function armConfirm(btn, key, label, run) {
+    if (confirmPending && confirmPending.key === key) {
+      clearConfirm();
+      run();
+      return;
+    }
+    clearConfirm();
+    confirmPending = {
+      key: key, btn: btn, label: label,
+      timer: window.setTimeout(clearConfirm, 3000)
+    };
+    btn.textContent = '再点一次确认';
+    btn.classList.add('is-confirm');
+    btn.setAttribute('aria-label', label + '（再点一次确认）');
+    announce('再点一次确认' + label + '，3 秒内有效。');
   }
 
   async function doRestoreHistory(id) {
     if (state.busy) return;
-    state.busy = true;
+    beginBusy('正在还原桌面…');
     barFlash = '';
     renderHistory();
     syncStrip();
@@ -1477,7 +1685,7 @@
       await loadHistory();
       announce('已回到那次整理之前，之后的整理记录一并作废。');
     } catch (err) {
-      state.busy = false;
+      endBusy();
       barFlash = '还原失败：' + errText(err);
       syncStrip();
       paint();
@@ -1528,6 +1736,16 @@
   }
   // 用户在主题菜单里选定后（镜像已写），按既有节流把选择并入设置落盘
   document.addEventListener('desksort:themechange', function () { saveConfig(); });
+
+  // 原生窗口的 DWM 边框与首帧底色也跟随主题（浏览器预览没有 Tauri，跳过）
+  function syncNativeTheme(eff) {
+    if (!TAURI || !TAURI.core || !TAURI.core.invoke) return;
+    var theme = eff || (window.__desksortTheme ? window.__desksortTheme.effective() : 'pine');
+    invoke('set_window_theme', { theme: theme }).catch(function () { /* 旧后端或预览忽略 */ });
+  }
+  document.addEventListener('desksort:theme', function (e) {
+    syncNativeTheme(e && e.detail && e.detail.theme);
+  });
   function applyConfig(cfg) {
     if (!cfg || typeof cfg !== 'object') return;
     // 先恢复自定义规则，订单里才知道哪些 c: id 是合法的
@@ -1589,7 +1807,7 @@
 
   async function autoRescan(msg) {
     if (state.busy) return false;
-    state.busy = true;
+    beginBusy('正在读取桌面…');
     barFlash = '';
     paint();
     try {
@@ -1606,7 +1824,7 @@
       announce(barFlash);
       return true;
     } catch (err) {
-      state.busy = false;
+      endBusy();
       barFlash = '刷新失败：' + errText(err);
       paint();
       return false;
@@ -1640,7 +1858,7 @@
 
   async function doRefresh() {
     if (state.busy) return;
-    state.busy = true;
+    beginBusy('正在读取桌面…');
     barFlash = '';
     syncStrip();
     paint();
@@ -1656,7 +1874,7 @@
       maybePinHint();
       announce('已重新扫描桌面，共 ' + ITEMS.length + ' 个图标。');
     } catch (err) {
-      state.busy = false;
+      endBusy();
       barFlash = '扫描失败：' + errText(err);
       syncStrip();
       paint();
@@ -1712,7 +1930,7 @@
       return;
     }
 
-    state.busy = true;
+    beginBusy('正在按规则落位…', true);
     barFlash = '';
     paint();
     try {
@@ -1726,6 +1944,9 @@
       var d = new Date();
       var p2 = function (n) { return String(n).length < 2 ? '0' + n : String(n); };
       stampTime.textContent = (d.getMonth() + 1) + '.' + d.getDate() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+      // P2-1 · 小钤本体只留「已整理」，时间在悬停 title 呈现
+      var stampEl = document.getElementById('stamp');
+      if (stampEl) stampEl.title = '已整理 · ' + stampTime.textContent;
       barFlash = '';
       if (res.mismatched > 0) barFlash = '有 ' + res.mismatched + ' 个图标没能摆到预期位置，桌面可能刚发生变化，可以重新扫描后再试。';
       if (res.warning) barFlash = (barFlash ? barFlash + ' ' : '') + res.warning;
@@ -1739,7 +1960,7 @@
       if (res.autoArrangeCleared) msg += ' 已关闭桌面的自动排列图标。';
       announce(msg + (barFlash ? ' ' + barFlash : ''));
     } catch (err) {
-      state.busy = false;
+      endBusy();
       barFlash = '整理失败：' + errText(err);
       syncStrip();
       paint();
@@ -1749,7 +1970,7 @@
 
   async function doUndo() {
     if (state.busy) return;
-    state.busy = true;
+    beginBusy('正在还原桌面…');
     barFlash = '';
     paint();
     try {
@@ -1767,7 +1988,7 @@
       paint();
       announce('已还原到整理前的样子。');
     } catch (err) {
-      state.busy = false;
+      endBusy();
       barFlash = '撤销失败：' + errText(err);
       syncStrip();
       paint();
@@ -1796,28 +2017,43 @@
     if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) hideIconTip();
   });
   if (surfaceView) surfaceView.addEventListener('scroll', hideIconTip, { passive: true });
+  // P1-5 · 左栏滚动迹象：还能往下滚时底部渐隐，滚到底自动让位给内容
+  function syncRulesFade() {
+    if (!rulesPanel) return;
+    var can = rulesPanel.scrollHeight > rulesPanel.clientHeight + 1;
+    rulesPanel.classList.toggle('is-scrollable', can);
+    rulesPanel.classList.toggle('is-at-end', can && rulesPanel.scrollTop + rulesPanel.clientHeight >= rulesPanel.scrollHeight - 2);
+  }
+  if (rulesPanel) {
+    rulesPanel.addEventListener('scroll', syncRulesFade, { passive: true });
+    window.addEventListener('resize', syncRulesFade);
+    if (window.ResizeObserver) {
+      var fadeRO = new ResizeObserver(syncRulesFade);
+      fadeRO.observe(rulesPanel);
+      fadeRO.observe(ruleList);
+      fadeRO.observe(historyBox);
+    }
+  }
   addBtn.addEventListener('click', function (e) {
     e.stopPropagation();
-    var opening = !state.popOpen;
-    state.popOpen = opening;
+    if (state.popOpen) { closePop(false); return; }
+    if (state.aboutOpen) { state.aboutOpen = false; syncAbout(); }
+    if (window.__desksortTheme && window.__desksortTheme.closeMenu) window.__desksortTheme.closeMenu();
+    popReturn = addBtn;
     state.editingRule = null;
-    if (opening) {
-      if (state.aboutOpen) { state.aboutOpen = false; syncAbout(); }
-      if (window.__desksortTheme && window.__desksortTheme.closeMenu) window.__desksortTheme.closeMenu();
-    }
+    state.popOpen = true;
     syncPop();
   });
   document.addEventListener('click', function (e) {
     if (state.popOpen && !(e.target instanceof Element ? e.target.closest('.add-wrap') : null)) {
-      state.popOpen = false;
-      state.editingRule = null;
-      syncPop();
+      closePop(false);
     }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      if (confirmPending) { clearConfirm(); return; }
       if (state.aboutOpen) { state.aboutOpen = false; syncAbout(); return; }
-      if (state.popOpen) { state.popOpen = false; state.editingRule = null; syncPop(); }
+      if (state.popOpen) { closePop(true); return; }
       clearFocus();
       return;
     }
@@ -1920,11 +2156,7 @@
   // 供主题菜单调用：收起其它弹层，保证「主题菜单 / 自建规则 / 关于」三者互斥
   window.__desksortUI = {
     closeOverlays: function (except) {
-      if (except !== 'pop' && state.popOpen) {
-        state.popOpen = false;
-        state.editingRule = null;
-        syncPop();
-      }
+      if (except !== 'pop' && state.popOpen) closePop(false);
       if (except !== 'about' && state.aboutOpen) {
         state.aboutOpen = false;
         syncAbout();
@@ -1935,7 +2167,7 @@
   if (onboardClose) onboardClose.addEventListener('click', function () { dismissOnboard(); });
 
   aboutBtn.addEventListener('click', function () {
-    if (state.popOpen) { state.popOpen = false; state.editingRule = null; syncPop(); }
+    if (state.popOpen) closePop(false);
     if (window.__desksortTheme && window.__desksortTheme.closeMenu) window.__desksortTheme.closeMenu();
     state.aboutOpen = true;
     syncAbout();
@@ -1950,9 +2182,25 @@
   });
   var aboutReonboard = document.getElementById('aboutReonboard');
   if (aboutReonboard) aboutReonboard.addEventListener('click', function () {
+    // P1-3 · 先收起关于（否则 inert 的主界面把上手条挡在遮罩后面，看起来像没反应），
+    // 再叫回上手条、滚到可见处，并把焦点交给它的关闭按钮。
+    state.aboutOpen = false;
+    syncAbout();
     if (window.__desksortOnboard) window.__desksortOnboard.reset();
+    if (onboard && !onboard.hidden) {
+      try { onboard.scrollIntoView({ block: 'nearest' }); } catch (err) { /* 忽略 */ }
+      if (onboardClose) onboardClose.focus();
+    }
     announce('已重新显示三步上手提示。');
   });
+
+  // 关于页版本号以安装包为准（Tauri 运行时读取）；浏览器预览沿用 HTML 里的静态回退
+  if (TAURI && TAURI.app && TAURI.app.getVersion) {
+    TAURI.app.getVersion().then(function (v) {
+      var el = document.getElementById('appVersion');
+      if (el && v) el.textContent = 'v' + v;
+    }).catch(function () { /* 忽略 */ });
+  }
 
   // 窗口控制（Tauri 内才生效）
   if (TAURI && TAURI.window && TAURI.window.getCurrentWindow) {
@@ -1988,13 +2236,14 @@
       var data = await invoke('scan_desktop');
       setScan(data);
     } catch (err) {
-      state.busy = false;
+      endBusy();
       barFlash = '读取桌面失败：' + errText(err);
     }
     rebuildIcons();
     syncStrip();
     renderRules();
     paint();
+    syncRulesFade();
     maybePinHint();
     await loadHistory();
     startWatch();
