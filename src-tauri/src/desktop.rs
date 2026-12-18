@@ -323,9 +323,12 @@ unsafe fn find_desktop_listview() -> Option<HWND> {
 
 fn kind_by_ext(ext: &str) -> &'static str {
     match ext {
-        "doc" | "docx" | "docm" | "dot" | "dotx" | "dotm" | "xls" | "xlsx" | "xlsm" | "xlsb" | "xlt"
-        | "xltx" | "ppt" | "pptx" | "pptm" | "pot" | "potx" | "pps" | "ppsx" | "pdf" | "rtf" | "odt"
-        | "ods" | "odp" | "wps" | "et" | "dps" | "epub" => "doc",
+        // 办公文档：微软 Office 与 WPS 文字 / 表格 / 演示（含模板、含宏变体），
+        // 以及 PDF / OFD 等版式文件。WPS 系列的 .wps / .et / .dps 与 .wpt / .ett / .dpt 一并认。
+        "doc" | "docx" | "docm" | "dot" | "dotx" | "dotm" | "wps" | "wpt" | "xls" | "xlsx" | "xlsm"
+        | "xlsb" | "xlt" | "xltx" | "xltm" | "et" | "ett" | "ppt" | "pptx" | "pptm" | "pps"
+        | "ppsx" | "ppsm" | "pot" | "potx" | "potm" | "dps" | "dpt" | "pdf" | "ofd" | "rtf"
+        | "odt" | "ods" | "odp" | "epub" => "doc",
         "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "heic" | "heif" | "svg"
         | "ico" | "psd" | "mp3" | "wav" | "flac" | "ape" | "aac" | "m4a" | "ogg" | "wma" | "mid"
         | "midi" | "amr" => "media",
@@ -875,6 +878,42 @@ mod tests {
         // 曾导致“关闭吸附”静默失败、图标被 Windows 二次吸附到错误网格。
         assert_eq!(EXT_STYLE_MASK, u32::MAX);
         assert_ne!(EXT_STYLE_MASK & LVS_EX_SNAPTOGRID, 0);
+    }
+
+    #[test]
+    fn doc_kind_covers_office_and_wps_families() {
+        // Word / WPS 文字、Excel / WPS 表格、PPT / WPS 演示：正式格式、模板与含宏变体都归入文档规则
+        for ext in [
+            "doc", "docx", "docm", "dot", "dotx", "dotm", "wps", "wpt", "xls", "xlsx", "xlsm",
+            "xlsb", "xlt", "xltx", "xltm", "et", "ett", "ppt", "pptx", "pptm", "pps", "ppsx",
+            "ppsm", "pot", "potx", "potm", "dps", "dpt", "pdf", "ofd", "rtf", "odt", "ods",
+            "odp", "epub",
+        ] {
+            assert_eq!(kind_by_ext(ext), "doc", "{ext} 应归入 doc");
+        }
+        // 其它分类不能被顺手带进来
+        assert_eq!(kind_by_ext("png"), "media");
+        assert_eq!(kind_by_ext("zip"), "pack");
+        assert_eq!(kind_by_ext("csv"), "data");
+        assert_eq!(kind_by_ext("txt"), "note");
+        assert_eq!(kind_by_ext("wptx"), "other");
+    }
+
+    #[test]
+    fn classify_path_reads_wps_files_case_insensitively() {
+        let dir = std::env::temp_dir().join(format!("desksort-classify-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, want) in [
+            ("季度报告.WPS", "doc"),
+            ("预算表.ET", "doc"),
+            ("路演.DPS", "doc"),
+            ("旧合同.doc", "doc"),
+        ] {
+            let p = dir.join(name);
+            std::fs::write(&p, b"").unwrap();
+            assert_eq!(classify_path(&p), want, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

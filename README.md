@@ -13,7 +13,8 @@
 ## 它能做什么
 
 - **规则排序**：把桌面图标按类型分成「系统图标 / 文件夹 / 软件快捷方式 / 文档 / 图片与音频 / 压缩包与安装包 / 其他」等规则，左侧列表从上往下依次匹配，拖动手柄即可改先后。
-- **组内细分排序**：每条规则内部还能按格式/形态再分段，例如「文件夹」里默认 *快捷方式 → 实体文件夹*，「文档」里默认 *PDF → DOCX → 快捷方式*；每段内部再按名称或修改时间排，细分顺序可上下调整，也可一键关闭。
+- **组内细分排序**：每条规则内部还能按格式/形态再分段，例如「文件夹」里默认 *快捷方式 → 实体文件夹*，「文档」里默认 *PDF → Word / WPS 文字 → Excel / WPS 表格 → PPT / WPS 演示 → 快捷方式*；每段内部再按名称或修改时间排，细分顺序可上下调整，也可一键关闭。
+- **文档规则覆盖 WPS 全家桶**：`doc / docx / docm / dot*`、`wps / wpt`（WPS 文字）、`xls / xlsx / xlsm / xlsb / xlt*`、`et / ett`（WPS 表格）、`ppt / pptx / pptm / pps* / pot*`、`dps / dpt`（WPS 演示）、`pdf / ofd`、`rtf / odt / ods / odp / epub` 都归入「文档」，扩展名不区分大小写；指向文档的 `.lnk` 快捷方式先解析真实目标再归类。
 - **三套场景**：「默认 / 工作 / 素材」各自记住一套规则顺序，点一下即切换，预览实时跟着变。
 - **三套主题 · 松烟 / 青灯 / 果敢**：标题栏右侧的主题胶囊可在「松烟」（浅色稿纸）、「青灯」（深色夜读）、「果敢」（浅色 · 白为主，蓝红点缀）与「跟随系统」之间切换；切换即时联动侧栏、预览色带与图例，选择随设置记住并写入 `config.json`。首帧前完成主题预热不闪浅色；「跟随系统」随 Windows 深浅色实时联动，手动选定的主题不会被系统覆盖。
 - **自定义规则**：点「再加一条规则」，填规则名 + 文件名关键词或扩展名，填的时候实时试算会命中哪些图标；自建规则排在最前面优先匹配，可编辑条件、移除，随设置一起落盘。
@@ -45,8 +46,8 @@
 
 前往 [Releases](https://github.com/yuanshipoem/DeskSort/releases) 下载对应版本：
 
-- **NSIS 安装包**（推荐）：[`DeskSort_0.2.1_x64-setup.exe`](https://github.com/yuanshipoem/DeskSort/releases/download/v0.2.1/DeskSort_0.2.1_x64-setup.exe)，按向导安装，升级会保留设置与撤销快照。
-- **免安装单文件**：[`DeskSort_0.2.1_x64-portable.exe`](https://github.com/yuanshipoem/DeskSort/releases/download/v0.2.1/DeskSort_0.2.1_x64-portable.exe)，双击即用；仓库里的 `dist/桌序.exe` 与最新构建一致。
+- **NSIS 安装包**（推荐）：[`DeskSort_0.2.2_x64-setup.exe`](https://github.com/yuanshipoem/DeskSort/releases/download/v0.2.2/DeskSort_0.2.2_x64-setup.exe)，按向导安装，升级会保留设置与撤销快照。
+- **免安装单文件**：[`DeskSort_0.2.2_x64-portable.exe`](https://github.com/yuanshipoem/DeskSort/releases/download/v0.2.2/DeskSort_0.2.2_x64-portable.exe)，双击即用；仓库里的 `dist/桌序.exe` 与最新构建一致。
 
 系统要求：Windows 10 1809 及以上 / Windows 11（x64），WebView2 运行时（Windows 11 已自带；Windows 10 如缺失，安装包会自动安装）。
 
@@ -135,6 +136,13 @@ docs/screenshots/       README 截图
 - 整理记录的「回到这里」「清空记录」为行内两步确认（第一次点击变为「再点一次确认」，3 秒无操作或按 Esc 自动复位），不弹系统对话框。
 
 ## 更新记录
+
+**v0.2.2 — 文档规则补齐 WPS 家族格式**
+
+- 文档规则覆盖 WPS 全家桶：`wps / wpt`（WPS 文字）、`et / ett`（WPS 表格）、`dps / dpt`（WPS 演示）与 Word / Excel / PPT 的模板、含宏变体（`dot* / xlt* / pot* / ppsm` 等），以及 `ofd` 版式文档一并归入「文档」；扩展名不区分大小写，`.lnk` 快捷方式仍先解析真实目标再归类。
+- 细分顺序重排为「版式 PDF / OFD → Word 与 WPS 文字 → Excel 与 WPS 表格 → PPT 与 WPS 演示 → RTF / ODT / ODS / ODP / EPUB → 文本 / 快捷方式」，WPS 三件套不再落到末尾或露出裸 `ET / DPS / WPT`；细分名称统一为「WPS 文字 / WPS 表格 / WPS 演示」「WPS 文字模板」「Word 模板（含宏）」等中文说法，规则说明更新为「Word、WPS、Excel、PDF」。
+- 旧配置兼容：老版本自动写入 `sorts.doc.order` 的默认顺序按新默认重算，用户手动拖过的顺序原样保留；同时修复启动时 `renderRules` 早于桌面读取、把已保存的 `sorts.*.order` 清空的问题，细分顺序现在重启后仍然生效。
+- 回归：新增 `tools/wps-format-test.mjs`（17 项：归类计数、细分顺序、中文标签、说明不截断、旧配置迁移与手动顺序保留）；Rust 单测新增 `doc_kind_covers_office_and_wps_families` 与 `classify_path_reads_wps_files_case_insensitively`。
 
 **v0.2.1 — 审计 P0 / P1 / P2 修复与细节校正**
 
@@ -235,5 +243,5 @@ docs/screenshots/       README 截图
 ## 致谢与许可
 
 - 制作者：**tony·黄**
-- 版本：v0.2.1
+- 版本：v0.2.2
 - 许可：[MIT](LICENSE)

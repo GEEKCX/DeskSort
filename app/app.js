@@ -69,7 +69,7 @@
     sys: { name: '系统图标', cap: '此电脑、回收站、控制面板' },
     folder: { name: '文件夹', cap: '含指向文件夹的快捷方式' },
     app: { name: '软件快捷方式', cap: '浏览器、微信、办公套件…' },
-    doc: { name: '文档', cap: 'Word、Excel、PDF、PPT' },
+    doc: { name: '文档', cap: 'Word、WPS、Excel、PDF' },
     media: { name: '图片与音频', cap: 'JPG、PNG、WAV…' },
     pack: { name: '压缩包与安装包', cap: 'ZIP、RAR、EXE、MSI' },
     other: { name: '其他 / 未匹配', short: '其他', cap: '没命中上面规则的图标', catchAll: true },
@@ -358,7 +358,11 @@
     sys: ['lnk', ''],
     folder: ['lnk', ''],
     app: ['lnk', 'url', 'exe', 'msi', 'bat', 'cmd'],
-    doc: ['pdf', 'docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'wps', 'txt', 'md', 'lnk'],
+    // 文档默认顺序：PDF/OFD 版式 → Word 与 WPS 文字 → Excel 与 WPS 表格 → PPT 与 WPS 演示 → 文本/快捷方式
+    doc: ['pdf', 'ofd', 'docx', 'doc', 'docm', 'dot', 'dotx', 'dotm', 'wps', 'wpt',
+      'xlsx', 'xls', 'xlsm', 'xlsb', 'xlt', 'xltx', 'xltm', 'et', 'ett',
+      'pptx', 'ppt', 'pptm', 'pps', 'ppsx', 'ppsm', 'pot', 'potx', 'potm', 'dps', 'dpt',
+      'rtf', 'odt', 'ods', 'odp', 'epub', 'txt', 'md', 'lnk'],
     media: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'wav', 'mp3', 'flac', 'm4a', 'mp4', 'lnk'],
     pack: ['zip', 'rar', '7z', 'tar', 'gz', 'exe', 'msi', 'lnk'],
     other: [],
@@ -371,9 +375,19 @@
   // 把细分格式键翻译成人话：优先按「形态」（快捷方式 / 文件夹），再按常见格式中文名，
   // 最后才退回大写扩展名。这样细分排序列表里不再是冷冰冰的 PDF、XLSX、LNK。
   var SUB_LABEL_ZH = {
-    pdf: 'PDF 文档', doc: 'Word 文档', docx: 'Word 文档', wps: 'WPS 文档',
-    xls: 'Excel 表格', xlsx: 'Excel 表格', csv: 'CSV 表格', json: 'JSON 数据',
-    ppt: 'PPT 演示', pptx: 'PPT 演示', txt: '文本文档', md: 'Markdown 笔记',
+    pdf: 'PDF 文档', ofd: 'OFD 版式文档',
+    doc: 'Word 文档', docx: 'Word 文档', docm: 'Word 文档（含宏）',
+    dot: 'Word 模板', dotx: 'Word 模板', dotm: 'Word 模板（含宏）',
+    wps: 'WPS 文字', wpt: 'WPS 文字模板',
+    xls: 'Excel 表格', xlsx: 'Excel 表格', xlsm: 'Excel 表格（含宏）', xlsb: 'Excel 二进制工作簿',
+    xlt: 'Excel 模板', xltx: 'Excel 模板', xltm: 'Excel 模板（含宏）',
+    et: 'WPS 表格', ett: 'WPS 表格模板',
+    ppt: 'PPT 演示', pptx: 'PPT 演示', pptm: 'PPT 演示（含宏）',
+    pps: 'PPT 放映', ppsx: 'PPT 放映', ppsm: 'PPT 放映（含宏）',
+    pot: 'PPT 模板', potx: 'PPT 模板', potm: 'PPT 模板（含宏）',
+    dps: 'WPS 演示', dpt: 'WPS 演示模板',
+    rtf: 'RTF 文档', odt: 'ODT 文字文档', ods: 'ODS 表格文档', odp: 'ODP 演示文档', epub: 'EPUB 电子书',
+    csv: 'CSV 表格', json: 'JSON 数据', txt: '文本文档', md: 'Markdown 笔记',
     jpg: 'JPG 图片', jpeg: 'JPG 图片', png: 'PNG 图片', gif: 'GIF 图片',
     webp: 'WebP 图片', bmp: 'BMP 图片', svg: 'SVG 图片',
     wav: 'WAV 音频', mp3: 'MP3 音频', flac: 'FLAC 音频', m4a: 'M4A 音频',
@@ -409,6 +423,27 @@
   }
 
   // 按「用户已排的顺序 → 内置默认顺序 → 剩余字母序」给出当前这组实际存在的细分段
+  // v0.2.2 文档细分补入 WPS 家族与 OFD 并重排默认顺序：老版本会自动把当时桌面上存在的格式
+  // 写进 sorts.doc.order（旧默认顺序的子序列 + 字母序尾巴），这类「非手动」顺序按新默认重算，
+  // 免得 WPS 文件被永久排在快捷方式后面；用户真正拖过的顺序原样保留。
+  var LEGACY_DOC_SUB_ORDER = ['pdf', 'docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'wps', 'txt', 'md', 'lnk'];
+  function isLegacyAutoDocOrder(order) {
+    if (!Array.isArray(order) || !order.length) return true;
+    var last = -1, cut = 0;
+    for (var i = 0; i < order.length; i++) {
+      var at = LEGACY_DOC_SUB_ORDER.indexOf(order[i]);
+      if (at < 0) break;
+      if (at <= last) return false;
+      last = at;
+      cut = i + 1;
+    }
+    for (var j = cut; j < order.length; j++) {
+      if (LEGACY_DOC_SUB_ORDER.indexOf(order[j]) >= 0) return false;
+      if (j > cut && order[j] < order[j - 1]) return false;
+    }
+    return true;
+  }
+
   function orderedBuckets(rid, items) {
     var cfg = sortCfg(rid);
     var counts = {};
@@ -417,8 +452,13 @@
       counts[k] = (counts[k] || 0) + 1;
     });
     var present = Object.keys(counts);
+    // 桌面还没读回来（首次 renderRules 早于 scan_desktop）时不要动已保存的顺序，
+    // 否则重启后 sorts.*.order 会在看到图标之前被清成空数组，手动调过的细分顺序就丢了。
+    if (!present.length) return [];
+    var stored = cfg.order || [];
+    if (rid === 'doc' && isLegacyAutoDocOrder(stored)) stored = [];
     var out = [];
-    (cfg.order || []).forEach(function (k) { if (counts[k] && out.indexOf(k) < 0) out.push(k); });
+    stored.forEach(function (k) { if (counts[k] && out.indexOf(k) < 0) out.push(k); });
     (SUB_DEFAULT_ORDER[rid] || []).forEach(function (k) { if (counts[k] && out.indexOf(k) < 0) out.push(k); });
     present.sort().forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
     cfg.order = out.slice();
