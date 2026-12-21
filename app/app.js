@@ -157,6 +157,8 @@
     },
     sorts: {},
     gap: 'near',
+    // 排列方向：horizontal = 每组一行横排、各组上下叠放（默认）；vertical = 每组一列竖排、各组左右并排
+    direction: 'horizontal',
     showZones: true,
     // 固定图标的显示名集合：它们在原位不动，其余图标整理时绕开这些格子
     pinned: [],
@@ -307,7 +309,7 @@
     return order.map(function (id) {
       var c = sortCfg(id);
       return id + ':' + c.by + ':' + (c.sub === false ? '0' : '1') + ':' + ((c.sub === false ? [] : c.order) || []).join('.');
-    }).join(',') + '|' + state.gap;
+    }).join(',') + '|' + state.gap + '|' + state.direction;
   }
 
   function syncToggle() {
@@ -341,7 +343,14 @@
     document.querySelectorAll('.spacing button').forEach(function (b) {
       if (b.dataset.gap) b.setAttribute('aria-pressed', b.dataset.gap === state.gap ? 'true' : 'false');
       if (b.dataset.fit) b.setAttribute('aria-pressed', b.dataset.fit === state.fit ? 'true' : 'false');
+      if (b.dataset.dir) b.setAttribute('aria-pressed', b.dataset.dir === state.direction ? 'true' : 'false');
     });
+    // 组间距的单位随方向变：横排是空行，竖排是空列
+    var nearBtn = document.querySelector('.spacing button[data-gap="near"]');
+    var looseBtn = document.querySelector('.spacing button[data-gap="loose"]');
+    var verticalDir = state.direction === 'vertical';
+    if (nearBtn) nearBtn.title = verticalDir ? '相邻规则组之间不留空列' : '相邻规则组之间不留空行';
+    if (looseBtn) looseBtn.title = verticalDir ? '相邻规则组之间空出一列' : '相邻规则组之间空出一行';
     // R4 · 视图取舍说明随尺度切换：全览一眼看全，放大标签更大
     var fitDesc = document.getElementById('fitDesc');
     if (fitDesc) fitDesc.textContent = state.fit === 'fill'
@@ -509,19 +518,23 @@
     return { groups: groups, ruleOf: ruleOf };
   }
 
-  // ── 布局：每组一行横排 · 各组从上到下叠放 · 整块居中 ────────────────
-  // 每个有图标的规则分组占一组连续的行：组内行优先，从左到右填满块宽 W 再向下折行；
-  // 各组按规则顺序从上到下叠放（不共用行），留白模式组间空 1 行、紧凑模式空 0 行；整块在工作区网格内居中。
-  // 块宽 W 取所有非空组的 min(组图标数, C) 的最大值，组行数 k_g = ceil(n_g / W)，
-  // 块高 H = Σk_g + 组间空行数；所有组左对齐到同一列 c0，行内从 c0 往右排。
+  // ── 布局：横排（默认）/ 竖排 两套几何，整块均居中 ──────────────────
+  // 横排（horizontal）：每个非空规则组占一组连续的行，组内行优先（从左到右填满块宽 W 再向下折行）；
+  //   各组按规则顺序从上到下叠放，留白模式组间空 1 行、紧凑 0 行；
+  //   块宽 W = max(min(n_g, C))，组行数 k_g = ceil(n_g / W)，块高 H = Σk_g + 组间空行数。
+  // 竖排（vertical）：每个非空规则组占一组连续的列，组内列优先（从上往下填满块高 H 再向右折列）；
+  //   各组按规则顺序从左到右并排，留白模式组间空 1 列、紧凑 0 列；
+  //   块高 H = max(min(n_g, R))，组列数 k_g = ceil(n_g / H)，块宽 W = Σk_g + 组间空列数。
+  // 两种方向的整块外接矩形都在工作区网格内上下左右居中，所有组对齐到同一起点（c0 / r0）。
   // 固定图标占住的格子不参与整理：整块矩形从居中起点开始，按离中心由近到远寻找不压到固定格子的位置；
-  // 块高超过网格行数（留白先收回空行重算一次）或找不到可用起点时标记溢出，沿用「提示并禁用整理」的机制，不裁剪半个组。
+  // 块超出网格（留白先收回间距重算一次）或找不到可用起点时标记溢出，沿用「提示并禁用整理」的机制，不裁剪半个组。
   function computeLayout() {
     var g = computeGroups();
     var grid = scan.grid;
     var C = Math.max(1, grid.cols);
     var R = Math.max(1, grid.rows);
     var order = activeOrder();
+    var vertical = state.direction === 'vertical';
 
     // 固定图标占住的格子不参与整理：按实际像素矩形判重叠，
     // 既不会把别的图标排到固定图标身上，也兼容没对齐网格的自由摆放。
@@ -546,38 +559,62 @@
       return true;
     }
 
-    // 非空分组按规则顺序排列；空组不占行，也不计入组间距
+    // 非空分组按规则顺序排列；空组不占行/列，也不计入组间距
     var groupList = [];
     order.forEach(function (rid, gi) {
       var arr = g.groups[rid] || [];
       if (arr.length) groupList.push({ rid: rid, gi: gi, items: arr });
     });
 
-    // 块宽 W = max(min(n_g, C))；所有组共享同一块宽，行数 k_g = ceil(n_g / W)
-    var W = 0;
-    groupList.forEach(function (gr) {
-      W = Math.max(W, Math.min(gr.items.length, C));
-    });
+    var gapSize = state.gap === 'loose' ? 1 : 0;
+    var gapRows = 0, gapCells = 0;
+    var W = 0, H = 0;
 
-    function measure(gapRows) {
-      var H = 0;
-      groupList.forEach(function (gr, idx) {
-        gr.k = W > 0 ? Math.ceil(gr.items.length / W) : 0;
-        H += gr.k;
-        if (idx > 0) H += gapRows;
+    if (vertical) {
+      // 块高 H = max(min(n_g, R))；所有组共享同一块高，列数 k_g = ceil(n_g / H)
+      groupList.forEach(function (gr) {
+        H = Math.max(H, Math.min(gr.items.length, R));
       });
-      return H;
+      var measureCols = function (gc) {
+        var total = 0;
+        groupList.forEach(function (gr, idx) {
+          gr.k = H > 0 ? Math.ceil(gr.items.length / H) : 0;
+          total += gr.k;
+          if (idx > 0) total += gc;
+        });
+        return total;
+      };
+      // 留白模式先按 1 列间距算；块宽超出网格列数时自动收回间距重算一次
+      gapCells = gapSize;
+      W = groupList.length ? measureCols(gapCells) : 0;
+      if (W > C && gapCells > 0) {
+        gapCells = 0;
+        W = measureCols(gapCells);
+      }
+    } else {
+      // 块宽 W = max(min(n_g, C))；所有组共享同一块宽，行数 k_g = ceil(n_g / W)
+      groupList.forEach(function (gr) {
+        W = Math.max(W, Math.min(gr.items.length, C));
+      });
+      var measureRows = function (gr) {
+        var total = 0;
+        groupList.forEach(function (grp, idx) {
+          grp.k = W > 0 ? Math.ceil(grp.items.length / W) : 0;
+          total += grp.k;
+          if (idx > 0) total += gr;
+        });
+        return total;
+      };
+      // 留白模式先按 1 行间距算；块高超出网格行数时自动收回间距重算一次
+      gapRows = gapSize;
+      H = groupList.length ? measureRows(gapRows) : 0;
+      if (H > R && gapRows > 0) {
+        gapRows = 0;
+        H = measureRows(gapRows);
+      }
     }
 
-    // 留白模式先按 1 行间距算；块高超出网格行数时自动收回间距重算一次
-    var gapRows = state.gap === 'loose' ? 1 : 0;
-    var H = groupList.length ? measure(gapRows) : 0;
-    if (H > R && gapRows > 0) {
-      gapRows = 0;
-      H = measure(gapRows);
-    }
-
-    var overflow = H > R;
+    var overflow = vertical ? W > C : H > R;
     var c0 = 0, r0 = 0;
     if (!overflow && groupList.length) {
       var centerC = Math.floor((C - W) / 2);
@@ -614,7 +651,32 @@
     var segments = [];
     var count = 0;
 
-    if (!overflow && groupList.length) {
+    if (!overflow && groupList.length && vertical) {
+      var colCursor = c0;
+      groupList.forEach(function (gr) {
+        var rid = gr.rid;
+        var arr = gr.items;
+        for (var j = 0; j < gr.k; j++) {
+          var c = colCursor + j;
+          var slice = arr.slice(j * H, Math.min((j + 1) * H, arr.length));
+          // 组内每一列各出一段色带：从块顶行 r0 开始，到该列真正用到的行结束
+          segments.push({ rule: rid, c: c, r0: r0, r1: r0 + slice.length - 1 });
+          for (var si = 0; si < slice.length; si++) {
+            var it = slice[si];
+            var r = r0 + si;
+            pos.set(it.id, {
+              x: grid.ox + c * grid.cw,
+              y: grid.oy + r * grid.ch,
+              rule: rid, c: c, r: r
+            });
+            count++;
+          }
+        }
+        if (!first.has(rid)) first.set(rid, { c: colCursor, r: r0, gi: gr.gi });
+        alt[rid] = (gr.gi % 2) === 1;
+        colCursor += gr.k + gapCells;
+      });
+    } else if (!overflow && groupList.length) {
       var rowCursor = r0;
       groupList.forEach(function (gr) {
         var rid = gr.rid;
@@ -644,13 +706,14 @@
     return {
       pos: pos, groups: g.groups, ruleOf: g.ruleOf, segments: segments,
       first: first, alt: alt, order: order,
+      direction: vertical ? 'vertical' : 'horizontal',
       // cols / rows 是整块外接矩形的列数 × 行数；c0/r0 是块左上角格，c1/r1 是块右下角格（含）
       cols: W, rows: H,
       c0: c0, r0: r0,
       c1: W > 0 ? c0 + W - 1 : c0,
       r1: H > 0 ? r0 + H - 1 : r0,
       overflow: overflow, count: count,
-      gridCols: C, gridRows: R, gapRows: gapRows
+      gridCols: C, gridRows: R, gapRows: gapRows, gapCells: gapCells
     };
   }
 
@@ -760,7 +823,8 @@
   }
 
   // ── 预览渲染（真实像素坐标 × 缩放）───────────────────────────────
-  // 画布 = 主屏工作区的一部分等比缩放。图标按「每组一行横排、各组从上到下叠放」居中排成一块；
+  // 画布 = 主屏工作区的一部分等比缩放。图标按当前方向（横排：每组一行、各组上下叠放；
+  // 竖排：每组一列、各组左右并排）居中排成一块；
   // 全部图标共用一块圆角面板，面板内部用交替的浅色带和细线标出规则的先后。
   function paint() {
     clearFocus();
@@ -871,16 +935,26 @@
       bandsEl.innerHTML = '';
       chipsEl.innerHTML = '';
       if (!before && hasItems) {
+        var verticalSeg = L.direction === 'vertical';
         L.segments.forEach(function (seg) {
           var b = document.createElement('div');
-          var relR = seg.r - L.r0;
-          b.className = 'band' + (L.alt[seg.rule] ? ' alt' : '') + (relR > 0 ? ' sep' : '');
           b.dataset.rule = seg.rule;
           b.style.setProperty('--rc', ruleColor(seg.rule));
-          b.style.left = ((seg.c0 - L.c0) * cwPx).toFixed(2) + 'px';
-          b.style.top = (relR * chPx).toFixed(2) + 'px';
-          b.style.width = ((seg.c1 - seg.c0 + 1) * cwPx).toFixed(2) + 'px';
-          b.style.height = chPx.toFixed(2) + 'px';
+          if (verticalSeg) {
+            var relC = seg.c - L.c0;
+            b.className = 'band' + (L.alt[seg.rule] ? ' alt' : '');
+            b.style.left = (relC * cwPx).toFixed(2) + 'px';
+            b.style.top = ((seg.r0 - L.r0) * chPx).toFixed(2) + 'px';
+            b.style.width = cwPx.toFixed(2) + 'px';
+            b.style.height = ((seg.r1 - seg.r0 + 1) * chPx).toFixed(2) + 'px';
+          } else {
+            var relR = seg.r - L.r0;
+            b.className = 'band' + (L.alt[seg.rule] ? ' alt' : '') + (relR > 0 ? ' sep' : '');
+            b.style.left = ((seg.c0 - L.c0) * cwPx).toFixed(2) + 'px';
+            b.style.top = (relR * chPx).toFixed(2) + 'px';
+            b.style.width = ((seg.c1 - seg.c0 + 1) * cwPx).toFixed(2) + 'px';
+            b.style.height = chPx.toFixed(2) + 'px';
+          }
           b.addEventListener('mouseenter', function () { if (state.view === 'after' && !drag) focusRule(seg.rule); });
           b.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
           bandsEl.appendChild(b);
@@ -1015,7 +1089,7 @@
     } else if (isDone) {
       note = '桌面已按这套规则摆好。改动规则后可再整理一次，或随时撤销。';
     } else if (state.applied) {
-      note = '顺序有改动，再整理一次才会生效。';
+      note = '规则或排法有改动，再整理一次才会生效。';
     } else if (state.canUndo && state.view === 'before') {
       note = '这是上次整理前的位置，点「撤销整理」就能还原。';
     } else if (state.view === 'before') {
@@ -1189,7 +1263,9 @@
       ? '<span class="lf">桌面暂时没有图标，扫描后这里会显示分组。</span>'
       : '<span class="lf">共 <b>' + total + '</b> 个图标</span>' +
         (cols > 0 && rows > 0 ? '<span class="lf"><b>' + cols + ' 列 × ' + rows + ' 行</b></span>' : '') +
-        '<span class="lf">每组一行横排，各组从上到下叠放，整块居中</span>' +
+        '<span class="lf">' + (state.direction === 'vertical'
+          ? '每组一列竖排，各组左右并排，整块居中'
+          : '每组一行横排，各组从上到下叠放，整块居中') + '</span>' +
         (pinCount ? '<span class="lf">其中 <b>' + pinCount + '</b> 个已固定</span>' : '');
   }
 
@@ -1827,6 +1903,7 @@
       orders: state.orders,
       sorts: state.sorts,
       gap: state.gap,
+      direction: state.direction,
       showZones: state.showZones,
       fit: state.fit,
       pinned: state.pinned.slice(),
@@ -1900,6 +1977,8 @@
       });
     }
     if (cfg.gap === 'near' || cfg.gap === 'loose') state.gap = cfg.gap;
+    // 旧配置没有 direction 字段时保持默认横排
+    if (cfg.direction === 'horizontal' || cfg.direction === 'vertical') state.direction = cfg.direction;
     if (typeof cfg.showZones === 'boolean') state.showZones = cfg.showZones;
     if (cfg.fit === 'focus' || cfg.fit === 'fill') state.fit = cfg.fit;
     if (Array.isArray(cfg.pinned)) state.pinned = cfg.pinned.filter(function (n) { return typeof n === 'string'; });
@@ -1911,12 +1990,12 @@
     if (!m || !m.work || !m.grid) return '';
     var g = m.grid, w = m.work;
     return [w.w, w.h, g.cw, g.ch, g.ox, g.oy, g.cols, g.rows, m.total,
-      m.autoArrange ? 1 : 0, m.snapToGrid ? 1 : 0].join('|');
+      m.autoArrange ? 1 : 0, m.snapToGrid ? 1 : 0, m.posSig || ''].join('|');
   }
 
   function scanSig(s) {
     if (!s) return '';
-    return metricSig({ work: s.work, grid: s.grid, total: s.total, autoArrange: s.autoArrange, snapToGrid: s.snapToGrid });
+    return metricSig({ work: s.work, grid: s.grid, total: s.total, autoArrange: s.autoArrange, snapToGrid: s.snapToGrid, posSig: s.posSig });
   }
 
   async function autoRescan(msg) {
@@ -1953,6 +2032,12 @@
       metricsBusy = false;
       if (!scan || state.busy || applying) return false;
       if (metricSig(m) === scanSig(scan)) return false;
+      // 已整理且规则未改：桌面被系统刷新重排（Shell 按它保存的布局重放）、新增/删除图标 →
+      // 不打断「已整理」状态，自动按当前规则重新落位（刷新后恢复横排、新图标入队）。
+      // 若「自动排列 / 对齐到网格」开关本身变了（用户右键手动切换或外部程序改动），
+      // 尊重用户设置改为普通重扫，不能被布局守护强行改回去。
+      var flagsSame = m.autoArrange === scan.autoArrange && m.snapToGrid === scan.snapToGrid;
+      if (flagsSame && state.applied && state.appliedSig === stateSig()) return await autoHeal();
       return await autoRescan(msg);
     } catch (err) {
       metricsBusy = false;
@@ -1960,9 +2045,91 @@
     }
   }
 
+  // ── 布局守护：整理完成后自动保持横排布局 ─────────────────────────
+  // Windows 11 的 Shell 把图标位置记在它自己的视图状态里（IconLayouts）；桌面被刷新
+  // （F5 / 右键刷新）、增删图标或被拖动后，Shell 会按那份保存的布局重排，把整理好的
+  // 横排打回原样。整理完成且规则没再改动时（appliedSig === stateSig()），一旦监控到
+  // 桌面签名变化（位置 posSig / 图标数 / 网格 / 标志），就自动按当前规则重新落位：
+  // 刷新被重排 → 恢复横排；新增文件 → 按规则入队。走 reapply_layout，不写撤销快照、
+  // 不追加整理记录（撤销仍回到最初整理前）。
+  async function autoHeal() {
+    if (state.busy || applying) return false;
+    applying = true;
+    beginBusy('正在保持桌面布局…');
+    barFlash = '';
+    paint();
+    try {
+      // 读最新桌面：包含新增 / 删除的图标，以及被刷新重排后的真实位置
+      var data = await invoke('scan_desktop');
+      setScan(data);
+      rebuildIcons();
+      syncStrip();
+      renderRules();
+      var L = computeLayout();
+      lastLayout = L;
+      if (L.overflow) {
+        state.applied = false;
+        state.appliedSig = '';
+        barFlash = '桌面图标变化后当前网格放不下了，已停止自动保持布局。请调整后再点「就按这样整理」。';
+        paint();
+        announce(barFlash);
+        return true;
+      }
+      var grid = scan.grid, work = scan.work;
+      var moves = [];
+      var outOfBounds = 0;
+      activeOrder().forEach(function (rid) {
+        (L.groups[rid] || []).forEach(function (it) {
+          var p = L.pos.get(it.id);
+          if (!p) return;
+          var x = Math.round(p.x), y = Math.round(p.y);
+          if (x < 0 || y < 0 || x + grid.cw > work.w || y + grid.ch > work.h) { outOfBounds++; return; }
+          moves.push({ index: it.index, name: it.name, x: x, y: y });
+        });
+      });
+      if (!moves.length || outOfBounds) {
+        state.applied = false;
+        state.appliedSig = '';
+        barFlash = '桌面变化后无法自动落位，请重新扫描后再整理。';
+        paint();
+        announce(barFlash);
+        return true;
+      }
+      beginBusy('正在保持桌面布局…', true);
+      paint();
+      var res = await invoke('reapply_layout', { moves: moves });
+      var data2 = await invoke('scan_desktop');
+      setScan(data2);
+      state.applied = true;
+      state.appliedSig = stateSig();
+      // barFlash 要在 paint() 之前写好：syncActions 里它优先于「已整理」默认文案
+      barFlash = '桌面布局被系统重排，已自动按当前规则恢复（新图标已按规则入队）。';
+      if (res && res.mismatched) barFlash = '有 ' + res.mismatched + ' 个图标没能摆到预期位置。';
+      rebuildIcons();
+      syncStrip();
+      renderRules();
+      paint();
+      announce(barFlash);
+      return true;
+    } catch (err) {
+      state.applied = false;
+      state.appliedSig = '';
+      barFlash = '自动保持布局失败：' + errText(err);
+      syncStrip();
+      paint();
+      announce(barFlash);
+      return false;
+    } finally {
+      applying = false;
+      endBusy();
+    }
+  }
+
   function startWatch() {
     window.setInterval(function () {
-      if (document.hidden || drag) return;
+      if (drag) return;
+      // 已整理且规则未改时（布局守护），窗口最小化也继续巡检；其它情况不可见就不轮询
+      if (document.hidden && !(state.applied && state.appliedSig === stateSig())) return;
       checkDesktop(WATCH_MSG);
     }, 900);
     ['focus', 'visibilitychange'].forEach(function (ev) {
@@ -2232,6 +2399,9 @@
       } else if (b.dataset.fit) {
         if (state.fit === b.dataset.fit) return;
         state.fit = b.dataset.fit;
+      } else if (b.dataset.dir) {
+        if (state.direction === b.dataset.dir) return;
+        state.direction = b.dataset.dir;
       }
       barFlash = '';
       syncStrip();
