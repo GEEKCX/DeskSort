@@ -1,11 +1,11 @@
-// 布局改造回归：每组一列竖排 · 各组左右并排 · 整块居中
+// 布局改造回归：每组一行横排 · 各组从上到下叠放 · 整块居中
 // 覆盖：
-//  a) 各组的列区间互不重叠、按规则顺序从左到右；
-//  b) 同组图标列优先：填满一列再折下一列；
-//  c) 整块外接矩形在网格里水平、垂直居中（c0、r0 与公式一致）；
-//  d) 留白模式组间空 1 列，紧凑模式 0 列；
-//  e) 组大于 H 时折列正确，全部坐标不越界；
-//  f) W > C 时 overflow = true；固定图标占格时整块避让，避不开则 overflow；
+//  a) 各组的行区间互不重叠、按规则顺序自上而下；
+//  b) 同组图标行优先：从左到右填满块宽 W 再向下折行；
+//  c) 整块外接矩形在网格里水平、垂直居中（c0、r0 与公式一致），所有组左对齐到 c0；
+//  d) 留白模式组间空 1 行，紧凑模式 0 行；
+//  e) 组大于 W 时折行正确（跨多行连续、每行实际宽度即色带宽度），全部坐标不越界；
+//  f) H > R 时 overflow = true；固定图标占格时整块避让，避不开则 overflow；
 //  g) 所有未固定图标都有坐标，且坐标互不重复。
 // 另外检查 after 视图的整块面板 / 色带 / 分组标签 / 悬停联动与整理前视图不受影响。
 import { spawn } from 'node:child_process';
@@ -108,7 +108,7 @@ const LAYOUT_JS = `(function () {
   return {
     pos: pos, first: first, groups: groups, segments: L.segments, alt: L.alt,
     order: L.order, cols: L.cols, rows: L.rows, c0: L.c0, r0: L.r0, c1: L.c1, r1: L.r1,
-    overflow: L.overflow, count: L.count, gridCols: L.gridCols, gridRows: L.gridRows, gapCells: L.gapCells
+    overflow: L.overflow, count: L.count, gridCols: L.gridCols, gridRows: L.gridRows, gapRows: L.gapRows
   };
 })()`;
 
@@ -116,20 +116,30 @@ function nonEmptyGroups(L) {
   return L.order.map((rid) => ({ rid, items: L.groups[rid] || [] })).filter((g) => g.items.length > 0);
 }
 
-function expectedGeometry(L, gapCells) {
-  const R = L.gridRows;
+function expectedGeometry(L, gapRows) {
   const C = L.gridCols;
+  const R = L.gridRows;
   const groups = nonEmptyGroups(L);
-  const H = groups.length ? Math.max(...groups.map((g) => Math.min(g.items.length, R))) : 0;
-  const ks = groups.map((g) => Math.ceil(g.items.length / H));
-  const W = ks.reduce((a, b) => a + b, 0) + gapCells * Math.max(0, groups.length - 1);
-  return { C, R, groups, H, ks, W, c0: Math.floor((C - W) / 2), r0: Math.floor((R - H) / 2) };
+  const W = groups.length ? Math.max(...groups.map((g) => Math.min(g.items.length, C))) : 0;
+  const ks = groups.map((g) => (W > 0 ? Math.ceil(g.items.length / W) : 0));
+  const H = ks.reduce((a, b) => a + b, 0) + gapRows * Math.max(0, groups.length - 1);
+  return { C, R, groups, W, ks, H, c0: Math.floor((C - W) / 2), r0: Math.floor((R - H) / 2) };
 }
 
-function groupIntervals(L) {
+function expectedGroupRows(geo, gapRows) {
+  const starts = [];
+  let cur = geo.r0;
+  for (let i = 0; i < geo.groups.length; i++) {
+    starts.push(cur);
+    cur += geo.ks[i] + gapRows;
+  }
+  return starts;
+}
+
+function groupRowIntervals(L) {
   return nonEmptyGroups(L).map((g) => {
-    const cols = [...new Set(g.items.map((it) => L.pos[it.id]).filter(Boolean).map((p) => p.c))].sort((a, b) => a - b);
-    return { rid: g.rid, start: cols[0], end: cols[cols.length - 1], cols, n: g.items.length };
+    const rows = [...new Set(g.items.map((it) => L.pos[it.id]).filter(Boolean).map((p) => p.r))].sort((a, b) => a - b);
+    return { rid: g.rid, start: rows[0], end: rows[rows.length - 1], rows, n: g.items.length };
   });
 }
 
@@ -226,71 +236,142 @@ try {
     return ok;
   }
 
-  function checkLayoutAgainstGeometry(label, L, grid, gapCells) {
-    const geo = expectedGeometry(L, gapCells);
-    check(`${label}：块高 H = max(min(n_g, R))`, L.rows === geo.H, `H=${L.rows} 期望=${geo.H}`);
-    check(`${label}：块宽 W = Σk_g + 组间空列`, L.cols === geo.W, `W=${L.cols} 期望=${geo.W}`);
-    check(`${label}：c0 = floor((C - W) / 2)`, L.c0 === geo.c0, `c0=${L.c0} 期望=${geo.c0}`);
-    check(`${label}：r0 = floor((R - H) / 2)`, L.r0 === geo.r0, `r0=${L.r0} 期望=${geo.r0}`);
-    check(`${label}：c1/r1 与块外接范围一致`, L.c1 === L.c0 + L.cols - 1 && L.r1 === L.r0 + L.rows - 1,
-      `c1=${L.c1} r1=${L.r1}`);
-    check(`${label}：gapCells = ${gapCells}`, L.gapCells === gapCells, `gapCells=${L.gapCells}`);
+  async function readDom() {
+    return ev(`(function () {
+      var canvas = document.getElementById('canvas');
+      var block = document.querySelector('.desk-block');
+      var bands = [].slice.call(document.querySelectorAll('.band')).map(function (b) {
+        return { rule: b.dataset.rule, left: parseFloat(b.style.left), top: parseFloat(b.style.top), width: parseFloat(b.style.width), height: parseFloat(b.style.height) };
+      });
+      var chips = [].slice.call(document.querySelectorAll('.zone-chip')).map(function (c) {
+        return { rule: c.dataset.rule, left: parseFloat(c.style.left), top: parseFloat(c.style.top) };
+      });
+      return {
+        blockDisplay: block ? block.style.display : 'missing',
+        blockWidth: block ? parseFloat(block.style.width) : 0,
+        blockHeight: block ? parseFloat(block.style.height) : 0,
+        cw: parseFloat(getComputedStyle(canvas).getPropertyValue('--cw')),
+        bands: bands,
+        chips: chips
+      };
+    })()`);
+  }
+
+  function checkLayoutAgainstGeometry(label, L, gapRows) {
+    const geo = expectedGeometry(L, gapRows);
+    check(`${label}：块宽 W = max(min(n_g, C))`, L.cols === geo.W, `W=${L.cols} 期望=${geo.W}`);
+    check(`${label}：gapRows = ${gapRows}`, L.gapRows === gapRows, `gapRows=${L.gapRows}`);
+    if (!L.overflow) {
+      check(`${label}：块高 H = Σk_g + 组间空行`, L.rows === geo.H, `H=${L.rows} 期望=${geo.H}`);
+      check(`${label}：c0 = floor((C - W) / 2)`, L.c0 === geo.c0, `c0=${L.c0} 期望=${geo.c0}`);
+      check(`${label}：r0 = floor((R - H) / 2)`, L.r0 === geo.r0, `r0=${L.r0} 期望=${geo.r0}`);
+      check(`${label}：c1/r1 与块外接范围一致`, L.c1 === L.c0 + L.cols - 1 && L.r1 === L.r0 + L.rows - 1,
+        `c1=${L.c1} r1=${L.r1}`);
+    } else {
+      check(`${label}：H > R 触发溢出`, geo.H > L.gridRows, `H=${geo.H} R=${L.gridRows}`);
+    }
     return geo;
   }
 
-  // ── 场景 1：默认演示桌面（28×11，35 个图标，folder 组 13 个 > H 会折列） ──
-  let L = await getLayout();
-  let geo = checkLayoutAgainstGeometry('默认紧凑', L, DEFAULT_GRID, 0);
+  // 检查整块预览 DOM：面板尺寸、每行色带几何、分组标签位置
+  function checkPreviewDom(label, L, geo, dom, grid) {
+    const cwPx = dom.cw;
+    const chPx = cwPx * grid.ch / grid.cw;
+    check(`${label}预览：整块面板可见且尺寸为 W×H 网格`,
+      dom.blockDisplay !== 'none' &&
+      Math.abs(dom.blockWidth - (L.cols * cwPx + 2)) < 0.15 &&
+      Math.abs(dom.blockHeight - (L.rows * chPx + 2)) < 0.15,
+      `block=${dom.blockWidth}x${dom.blockHeight} 期望=${(L.cols * cwPx + 2).toFixed(1)}x${(L.rows * chPx + 2).toFixed(1)}`);
+    check(`${label}预览：色带数量等于各行段数`,
+      dom.bands.length === L.segments.length,
+      `bands=${dom.bands.length} segments=${L.segments.length}`);
+    let bandOk = dom.bands.length === L.segments.length;
+    const detail = [];
+    for (let i = 0; i < L.segments.length && bandOk; i++) {
+      const seg = L.segments[i];
+      const b = dom.bands[i];
+      const eLeft = (seg.c0 - L.c0) * cwPx;
+      const eTop = (seg.r - L.r0) * chPx;
+      const eWidth = (seg.c1 - seg.c0 + 1) * cwPx;
+      if (!b || b.rule !== seg.rule ||
+        Math.abs(b.left - eLeft) > 0.15 || Math.abs(b.top - eTop) > 0.15 ||
+        Math.abs(b.width - eWidth) > 0.15 || Math.abs(b.height - chPx) > 0.15) {
+        bandOk = false;
+        detail.push(`#${i} ${JSON.stringify(b)} 期望 rule=${seg.rule} left=${eLeft} top=${eTop} width=${eWidth} height=${chPx}`);
+      }
+    }
+    check(`${label}预览：每条色带按行定位，宽度等于该行实际图标数、高度一格`, bandOk, detail.join(' | ') || `segments=${L.segments.length}`);
+    let chipOk = dom.chips.length === geo.groups.length;
+    const chipDetail = [];
+    geo.groups.forEach((g) => {
+      const f = L.first[g.rid];
+      const chip = dom.chips.find((c) => c.rule === g.rid);
+      const eLeft = (f.c - L.c0) * cwPx + 2.5;
+      const eTop = (f.r - L.r0) * chPx + 1.2;
+      if (!chip || Math.abs(chip.left - eLeft) > 0.2 || Math.abs(chip.top - eTop) > 0.2) {
+        chipOk = false;
+        chipDetail.push(`${g.rid}=${JSON.stringify(chip)} 期望 left=${eLeft.toFixed(2)} top=${eTop.toFixed(2)}`);
+      }
+    });
+    check(`${label}预览：分组标签位于该组第一行首格`, chipOk, chipDetail.join(' | ') || `chips=${dom.chips.length}`);
+  }
 
-  // a) 组列区间、顺序；b) 列优先；c) 居中（已由 checkLayoutAgainstGeometry 覆盖）；e) 折列与越界；g) 坐标完整唯一
-  let cursor = L.c0;
+  // ── 场景 1：默认演示桌面（28×11，35 个图标；W=13，6 组各 1 行） ──
+  let L = await getLayout();
+  let geo = checkLayoutAgainstGeometry('默认紧凑', L, 0);
+
+  // a) 组行区间与顺序；b) 行优先；c) 居中（已由 checkLayoutAgainstGeometry 覆盖）；e) 左对齐与越界；g) 坐标完整唯一
+  const starts = expectedGroupRows(geo, 0);
   let intervalOk = true;
-  let colMajorOk = true;
+  let rowMajorOk = true;
   let firstOk = true;
+  let leftAlignOk = true;
   let boundsOk = true;
   let pixelOk = true;
   const intervals = [];
   for (let gi = 0; gi < geo.groups.length; gi++) {
     const grp = geo.groups[gi];
-    const k = geo.ks[gi];
-    const cols = new Set();
+    const startRow = starts[gi];
+    const rows = new Set();
+    let minC = Infinity;
     grp.items.forEach((it, i) => {
       const p = L.pos[it.id];
-      if (!p) { colMajorOk = false; return; }
-      const ec = cursor + Math.floor(i / geo.H);
-      const er = L.r0 + (i % geo.H);
-      if (p.c !== ec || p.r !== er) colMajorOk = false;
-      if (p.rule !== grp.rid) colMajorOk = false;
+      if (!p) { rowMajorOk = false; return; }
+      const ec = L.c0 + (i % geo.W);
+      const er = startRow + Math.floor(i / geo.W);
+      if (p.c !== ec || p.r !== er) rowMajorOk = false;
+      if (p.rule !== grp.rid) rowMajorOk = false;
       if (p.c < 0 || p.c >= L.gridCols || p.r < 0 || p.r >= L.gridRows) boundsOk = false;
       if (p.x !== DEFAULT_GRID.ox + p.c * DEFAULT_GRID.cw || p.y !== DEFAULT_GRID.oy + p.r * DEFAULT_GRID.ch) pixelOk = false;
-      cols.add(p.c);
+      rows.add(p.r);
+      if (p.c < minC) minC = p.c;
     });
-    const sortedCols = [...cols].sort((a, b) => a - b);
-    const expectedCols = Array.from({ length: k }, (_, j) => cursor + j);
-    if (sortedCols.join(',') !== expectedCols.join(',')) intervalOk = false;
-    intervals.push({ rid: grp.rid, start: sortedCols[0], end: sortedCols[sortedCols.length - 1], k: sortedCols.length });
+    if (minC !== L.c0) leftAlignOk = false;
+    const sortedRows = [...rows].sort((a, b) => a - b);
+    const expectedRows = Array.from({ length: geo.ks[gi] }, (_, j) => startRow + j);
+    if (sortedRows.join(',') !== expectedRows.join(',')) intervalOk = false;
+    intervals.push({ rid: grp.rid, start: sortedRows[0], end: sortedRows[sortedRows.length - 1], k: sortedRows.length });
     const f = L.first[grp.rid];
-    if (!f || f.c !== cursor || f.r !== L.r0) firstOk = false;
-    cursor += k + L.gapCells;
+    if (!f || f.c !== L.c0 || f.r !== startRow) firstOk = false;
   }
-  check('a) 各组列区间互不重叠、按规则顺序从左到右',
+  check('a) 各组行区间互不重叠、按规则顺序自上而下',
     intervalOk && intervals.every((it, i) => i === 0 || it.start > intervals[i - 1].end),
     JSON.stringify(intervals));
-  check('b) 同组图标列优先：填满 H 行再折下一列', colMajorOk, `H=${geo.H}`);
-  check('d) 紧凑模式组间空 0 列',
+  check('b) 同组图标行优先：从左到右填满 W 再折下一行', rowMajorOk, `W=${geo.W}`);
+  check('c) 所有组左对齐到同一列 c0', leftAlignOk, `c0=${L.c0}`);
+  check('d) 紧凑模式组间空 0 行',
     intervals.every((it, i) => i === 0 || it.start - intervals[i - 1].end - 1 === 0),
     intervals.map((it) => `${it.rid}[${it.start}-${it.end}]`).join(' '));
-  check('分组标签 first 跟随每组新位置（首列首行）', firstOk, JSON.stringify(L.first));
+  check('分组标签 first 跟随每组新位置（第一行首格 c0）', firstOk, JSON.stringify(L.first));
   check('坐标不越界，且等于网格原点 + 行列 × 格宽高', boundsOk && pixelOk, `C=${L.gridCols} R=${L.gridRows}`);
   const folderGrp = geo.groups.find((g) => g.rid === 'folder');
+  const folderStartRow = starts[geo.groups.indexOf(folderGrp)];
   const folderPos = folderGrp.items.map((it) => L.pos[it.id]);
-  const folderCols = [...new Set(folderPos.map((p) => p.c))].sort((a, b) => a - b);
-  check('e) folder 组（13 个 > H）折成连续两列，每列不超过 H 且不越界',
-    folderGrp.items.length === 13 && folderCols.length === 2 &&
-    folderCols[1] === folderCols[0] + 1 &&
-    folderPos.every((p, i) => p.c === folderCols[Math.floor(i / geo.H)] && p.r === L.r0 + (i % geo.H)) &&
+  check('e) folder 组（13 个 = W）排成完整一行、不折行',
+    folderGrp.items.length === 13 && geo.W === 13 &&
+    folderPos.every((p, i) => p.c === L.c0 + i && p.r === folderStartRow) &&
     folderPos.every((p) => p.r < L.gridRows && p.c < L.gridCols),
-    `cols=${folderCols.join(',')} H=${geo.H}`);
+    `row=${folderStartRow} cols=${L.c0}..${L.c0 + 12}`);
   const totalIcons = await ev(`document.querySelectorAll('.icon').length`);
   const posEntries = Object.values(L.pos);
   check('g) 所有未固定图标都有坐标（默认 35 个）',
@@ -302,49 +383,15 @@ try {
     new Set(cellKeys).size === cellKeys.length && new Set(pixelKeys).size === pixelKeys.length,
     `${new Set(cellKeys).size}/${cellKeys.length}`);
 
-  // 预览层联动：整块面板尺寸、跨列色带、标签位置、悬停高亮
-  const dom = await ev(`(function () {
-    var canvas = document.getElementById('canvas');
-    var block = document.querySelector('.desk-block');
-    var bands = [].slice.call(document.querySelectorAll('.band'));
-    var chips = [].slice.call(document.querySelectorAll('.zone-chip'));
-    var folderBands = bands.filter(function (b) { return b.dataset.rule === 'folder'; }).map(function (b) {
-      return { left: parseFloat(b.style.left), top: parseFloat(b.style.top), width: parseFloat(b.style.width), height: parseFloat(b.style.height) };
-    });
-    var chip = document.querySelector('.zone-chip[data-rule="folder"]');
-    return {
-      blockDisplay: block ? block.style.display : 'missing',
-      blockWidth: block ? parseFloat(block.style.width) : 0,
-      blockHeight: block ? parseFloat(block.style.height) : 0,
-      cw: parseFloat(getComputedStyle(canvas).getPropertyValue('--cw')),
-      bandCount: bands.length,
-      chipCount: chips.length,
-      folderBands: folderBands,
-      folderChip: chip ? { left: parseFloat(chip.style.left), top: parseFloat(chip.style.top) } : null
-    };
-  })()`);
-  const cwPx = dom.cw;
-  const chPx = cwPx * DEFAULT_GRID.ch / DEFAULT_GRID.cw;
-  check('预览：整块面板可见且尺寸为 W×H 网格',
-    dom.blockDisplay !== 'none' && Math.abs(dom.blockWidth - (L.cols * cwPx + 2)) < 0.15 && Math.abs(dom.blockHeight - (L.rows * chPx + 2)) < 0.15,
-    `block=${dom.blockWidth}x${dom.blockHeight} 期望=${(L.cols * cwPx + 2).toFixed(1)}x${(L.rows * chPx + 2).toFixed(1)}`);
-  check('预览：色带数量等于各列段数（folder 跨两列出两段）',
-    dom.bandCount === L.segments.length && dom.folderBands.length === 2,
-    `bands=${dom.bandCount} segments=${L.segments.length} folder=${dom.folderBands.length}`);
-  const fb0 = dom.folderBands[0] || { left: 0, top: 0, height: 0 };
-  const fb1 = dom.folderBands[1] || { left: 0, top: 0, height: 0 };
-  check('预览：跨列色带每段从块顶行开始、到该列实际用到的行结束',
-    Math.abs(fb0.top) < 0.15 && Math.abs(fb1.top) < 0.15 &&
-    Math.abs(fb0.height - geo.H * chPx) < 0.2 &&
-    Math.abs(fb1.height - (13 - geo.H) * chPx) < 0.2 &&
-    Math.abs(fb1.left - fb0.left - cwPx) < 0.2,
-    JSON.stringify(dom.folderBands));
-  const folderFirst = L.first.folder;
-  check('预览：分组标签跟随组的新位置（首列首行）',
-    dom.folderChip && Math.abs(dom.folderChip.left - ((folderFirst.c - L.c0) * cwPx + 2.5)) < 0.2 &&
-    Math.abs(dom.folderChip.top - ((folderFirst.r - L.r0) * chPx + 1.2)) < 0.2 &&
-    dom.chipCount === geo.groups.length,
-    JSON.stringify(dom.folderChip) + ` chips=${dom.chipCount}`);
+  // 预览层联动：整块面板尺寸、每行色带、标签位置、悬停高亮
+  const dom1 = await readDom();
+  checkPreviewDom('默认', L, geo, dom1, DEFAULT_GRID);
+  const folderBand1 = dom1.bands.filter((b) => b.rule === 'folder');
+  check('预览：folder 组单行色带宽度为 13 格，短组 sys 宽度为 2 格',
+    folderBand1.length === 1 && Math.abs(folderBand1[0].width - 13 * dom1.cw) < 0.15 &&
+    dom1.bands.filter((b) => b.rule === 'sys').length === 1 &&
+    Math.abs(dom1.bands.filter((b) => b.rule === 'sys')[0].width - 2 * dom1.cw) < 0.15,
+    JSON.stringify({ folder: folderBand1[0], sys: dom1.bands.find((b) => b.rule === 'sys') }));
 
   await ev(`(function () {
     var b = document.querySelector('.band[data-rule="folder"]');
@@ -360,8 +407,8 @@ try {
       hiChips: document.querySelectorAll('.zone-chip.is-hi[data-rule="folder"]').length
     };
   })()`);
-  check('预览联动：悬停色带高亮整组图标与两列色带',
-    hover.focusing && hover.icons === folderGrp.items.length && hover.hiBands === 2 && hover.hiChips === 1,
+  check('预览联动：悬停色带高亮整组图标、色带与标签',
+    hover.focusing && hover.icons === folderGrp.items.length && hover.hiBands === 1 && hover.hiChips === 1,
     JSON.stringify(hover));
   await ev(`(function () {
     var b = document.querySelector('.band[data-rule="folder"]');
@@ -369,20 +416,22 @@ try {
     return 1;
   })()`);
 
-  // d) 留白模式
+  // d) 留白模式：组间空 1 行
   await clickGap('loose');
   L = await getLayout();
-  geo = checkLayoutAgainstGeometry('默认留白', L, DEFAULT_GRID, 1);
-  const looseIntervals = groupIntervals(L);
-  check('d) 留白模式组间空 1 列',
+  geo = checkLayoutAgainstGeometry('默认留白', L, 1);
+  const looseIntervals = groupRowIntervals(L);
+  check('d) 留白模式组间空 1 行',
     looseIntervals.every((it, i) => i === 0 || it.start - looseIntervals[i - 1].end - 1 === 1),
     looseIntervals.map((it) => `${it.rid}[${it.start}-${it.end}]`).join(' '));
-  check('d) 留白模式块宽增加 组数-1 列',
-    L.cols === 7 + (geo.groups.length - 1),
-    `W=${L.cols} G=${geo.groups.length}`);
+  check('d) 留白模式块高增加 组数-1 行',
+    L.rows === 6 + (geo.groups.length - 1),
+    `H=${L.rows} G=${geo.groups.length}`);
+  const domLoose = await readDom();
+  checkPreviewDom('默认留白', L, geo, domLoose, DEFAULT_GRID);
   await clickGap('near');
   L = await getLayout();
-  check('d) 切回紧凑模式后组间恢复 0 列', L.gapCells === 0 && L.cols === 7, `W=${L.cols} gap=${L.gapCells}`);
+  check('d) 切回紧凑模式后组间恢复 0 行', L.gapRows === 0 && L.rows === 6, `H=${L.rows} gap=${L.gapRows}`);
 
   // 整理前视图不受影响
   await ev(`document.getElementById('tglBefore').click()`);
@@ -398,7 +447,7 @@ try {
   await ev(`document.getElementById('tglAfter').click()`);
   await sleep(160);
 
-  // ── 场景 2：小网格 + 不同组大小，验证 H < R 时的垂直居中与顶部对齐 ──
+  // ── 场景 2：小网格 + 不同组大小，验证行叠放、左对齐与留白行距 ──
   await resetApp();
   const grid2 = { cw: 90, ch: 120, ox: 10, oy: 20, cols: 10, rows: 8 };
   const specs2 = [
@@ -412,11 +461,15 @@ try {
   ];
   await setDesktop(mkItems(specs2, grid2), grid2);
   L = await getLayout();
-  geo = checkLayoutAgainstGeometry('小网格紧凑', L, grid2, 0);
-  check('小网格：H < R 时所有组顶部对齐到同一行 r0',
-    geo.H === 3 && geo.R === 8 && L.rows === 3 && L.r0 === 2 &&
-    nonEmptyGroups(L).every((g) => g.items.every((it) => L.pos[it.id] && L.pos[it.id].r >= L.r0 && L.pos[it.id].r < L.r0 + L.rows)),
-    `H=${L.rows} r0=${L.r0}`);
+  geo = checkLayoutAgainstGeometry('小网格紧凑', L, 0);
+  const starts2 = expectedGroupRows(geo, 0);
+  check('小网格：W=3、H=4，各组按规则顺序连续叠放、全部左对齐到 c0',
+    geo.W === 3 && geo.H === 4 && L.cols === 3 && L.rows === 4 && L.c0 === 3 && L.r0 === 2 &&
+    nonEmptyGroups(L).every((g, gi) => g.items.every((it, i) => {
+      const p = L.pos[it.id];
+      return p && p.c === L.c0 + i && p.r === starts2[gi];
+    })),
+    `W=${L.cols} H=${L.rows} c0=${L.c0} r0=${L.r0}`);
   check('小网格：坐标使用网格原点偏移 (ox/oy) 且在界内',
     Object.values(L.pos).every((p) => p.x === grid2.ox + p.c * grid2.cw && p.y === grid2.oy + p.r * grid2.ch &&
       p.c >= 0 && p.c < grid2.cols && p.r >= 0 && p.r < grid2.rows),
@@ -427,36 +480,93 @@ try {
     `count=${pos2.length}`);
   await clickGap('loose');
   L = await getLayout();
-  geo = checkLayoutAgainstGeometry('小网格留白', L, grid2, 1);
-  const intervals2 = groupIntervals(L);
-  check('小网格留白：组间空 1 列且各组仍顶部对齐',
+  geo = checkLayoutAgainstGeometry('小网格留白', L, 1);
+  const intervals2 = groupRowIntervals(L);
+  check('小网格留白：组间空 1 行且各组仍左对齐到 c0',
     intervals2.every((it, i) => i === 0 || it.start - intervals2[i - 1].end - 1 === 1) &&
-    nonEmptyGroups(L).every((g) => g.items.every((it) => L.pos[it.id].r >= L.r0)),
+    nonEmptyGroups(L).every((g) => g.items.every((it) => L.pos[it.id] && L.pos[it.id].c >= L.c0)),
     intervals2.map((it) => `${it.rid}[${it.start}-${it.end}]`).join(' '));
-
-  // e) 单组 7 个图标在 3 行网格里折成 3 列
   await clickGap('near');
-  const grid2b = { cw: 90, ch: 120, ox: 10, oy: 20, cols: 10, rows: 3 };
-  const specs2b = Array.from({ length: 7 }, (_, i) => ({ name: `工具${i + 1}`, kind: 'app', ext: 'lnk', col: i % 10, row: 0 }));
+
+  // e) 单组 7 个图标在 4 列网格里折成 2 行（4 + 3）
+  const grid2b = { cw: 90, ch: 120, ox: 10, oy: 20, cols: 4, rows: 4 };
+  const specs2b = Array.from({ length: 7 }, (_, i) => ({ name: `工具${i + 1}`, kind: 'app', ext: 'lnk', col: i % 4, row: Math.floor(i / 4) }));
   await setDesktop(mkItems(specs2b, grid2b), grid2b);
   L = await getLayout();
-  geo = checkLayoutAgainstGeometry('单组折列', L, grid2b, 0);
+  geo = checkLayoutAgainstGeometry('单组折行', L, 0);
   const appGrp = geo.groups[0];
   const appPos = appGrp.items.map((it) => L.pos[it.id]);
-  check('e) 组大于 H 时按 H 连续向右折列，全部坐标不越界',
-    L.rows === 3 && L.cols === 3 &&
-    appPos.every((p, i) => p.c === L.c0 + Math.floor(i / 3) && p.r === L.r0 + (i % 3)) &&
+  check('e) 组大于 W 时按行连续向下折行，全部坐标不越界',
+    L.cols === 4 && L.rows === 2 && L.c0 === 0 && L.r0 === 1 &&
+    appPos.every((p, i) => p.c === L.c0 + (i % 4) && p.r === L.r0 + Math.floor(i / 4)) &&
     appPos.every((p) => p.c >= 0 && p.c < grid2b.cols && p.r >= 0 && p.r < grid2b.rows),
-    `cols=${[...new Set(appPos.map((p) => p.c))].join(',')} rows=${L.rows}`);
+    `rows=${[...new Set(appPos.map((p) => p.r))].join(',')} H=${L.rows}`);
+  const seg2b = L.segments.filter((s) => s.rule === 'app');
+  check('e) 跨行组的色带每行一段，宽度等于该行实际图标数（4 + 3）',
+    seg2b.length === 2 &&
+    seg2b[0].r === L.r0 && seg2b[0].c0 === L.c0 && seg2b[0].c1 === L.c0 + 3 &&
+    seg2b[1].r === L.r0 + 1 && seg2b[1].c0 === L.c0 && seg2b[1].c1 === L.c0 + 2,
+    JSON.stringify(seg2b));
+  const dom2b = await readDom();
+  checkPreviewDom('单组折行', L, geo, dom2b, grid2b);
+  const appBands2b = dom2b.bands.filter((b) => b.rule === 'app');
+  check('e) 跨行组渲染出两段色带：4 格宽 + 3 格宽，上下相邻',
+    appBands2b.length === 2 &&
+    Math.abs(appBands2b[0].width - 4 * dom2b.cw) < 0.15 &&
+    Math.abs(appBands2b[1].width - 3 * dom2b.cw) < 0.15 &&
+    Math.abs(appBands2b[1].top - appBands2b[0].top - dom2b.cw * grid2b.ch / grid2b.cw) < 0.2,
+    JSON.stringify(appBands2b));
+  await ev(`(function () {
+    var b = document.querySelector('.band[data-rule="app"]');
+    b.dispatchEvent(new MouseEvent('mouseenter'));
+    return 1;
+  })()`);
+  await sleep(100);
+  const hover2b = await ev(`({
+    focusing: document.getElementById('canvas').classList.contains('focusing'),
+    icons: document.querySelectorAll('.icon.is-hi').length,
+    hiBands: document.querySelectorAll('.band.is-hi[data-rule="app"]').length,
+    hiChips: document.querySelectorAll('.zone-chip.is-hi[data-rule="app"]').length
+  })`);
+  check('e) 预览联动：悬停跨行组时高亮整组图标与两行色带',
+    hover2b.focusing && hover2b.icons === 7 && hover2b.hiBands === 2 && hover2b.hiChips === 1,
+    JSON.stringify(hover2b));
+  await ev(`(function () {
+    var b = document.querySelector('.band[data-rule="app"]');
+    b.dispatchEvent(new MouseEvent('mouseleave'));
+    return 1;
+  })()`);
 
-  // ── 场景 3：溢出（W > C / 留白先收回间距重算） ──
+  // e2) 短组 + 长组混排：短组独占一行，长组在其下方连续折两行，共用同一块宽 W=C
+  const grid2c = { cw: 90, ch: 120, ox: 0, oy: 0, cols: 5, rows: 6 };
+  const specs2c = [
+    { name: '回收站', kind: 'sys', ext: '', col: 0, row: 0 },
+    { name: '此电脑', kind: 'sys', ext: 'lnk', col: 1, row: 0 },
+    ...Array.from({ length: 7 }, (_, i) => ({ name: `工具${i + 1}`, kind: 'app', ext: 'lnk', col: i % 5, row: Math.floor(i / 5) }))
+  ];
+  await setDesktop(mkItems(specs2c, grid2c), grid2c);
+  L = await getLayout();
+  geo = checkLayoutAgainstGeometry('短组+长组', L, 0);
+  const starts2c = expectedGroupRows(geo, 0);
+  const sysGrp = geo.groups.find((g) => g.rid === 'sys');
+  const appGrp2c = geo.groups.find((g) => g.rid === 'app');
+  check('e) 短组 + 长组：sys 一行、app 两行，互不重叠且顺序自上而下',
+    geo.W === 5 && geo.H === 3 && L.c0 === 0 && L.r0 === 1 &&
+    sysGrp.items.every((it, i) => { const p = L.pos[it.id]; return p.c === L.c0 + i && p.r === starts2c[0]; }) &&
+    appGrp2c.items.every((it, i) => { const p = L.pos[it.id]; return p.c === L.c0 + (i % 5) && p.r === starts2c[1] + Math.floor(i / 5); }) &&
+    starts2c[1] > starts2c[0],
+    `starts=${starts2c.join(',')} W=${L.cols} H=${L.rows}`);
+  const dom2c = await readDom();
+  checkPreviewDom('短组+长组', L, geo, dom2c, grid2c);
+
+  // ── 场景 3：溢出（H > R / 留白先收回空行重算） ──
   await resetApp();
-  const grid3 = { cw: 90, ch: 120, ox: 0, oy: 0, cols: 2, rows: 8 };
+  const grid3 = { cw: 90, ch: 120, ox: 0, oy: 0, cols: 2, rows: 2 };
   await setDesktop(mkItems(specs2, grid3), grid3);
   L = await getLayout();
-  check('f) W > C 时 overflow = true，且不裁剪半个组（无坐标输出）',
+  check('f) H > R 时 overflow = true，且不裁剪半个组（无坐标输出）',
     L.overflow === true && L.count === 0 && Object.keys(L.pos).length === 0 && L.segments.length === 0,
-    `overflow=${L.overflow} W=${L.cols} C=${L.gridCols} count=${L.count}`);
+    `overflow=${L.overflow} W=${L.cols} H=${L.rows} R=${L.gridRows} count=${L.count}`);
   const overflowDom = await ev(`({
     disabled: document.getElementById('ctaBtn').disabled,
     text: document.getElementById('ctaBtn').textContent.trim(),
@@ -468,18 +578,18 @@ try {
 
   await resetApp();
   await clickGap('loose');
-  const grid3b = { cw: 90, ch: 120, ox: 0, oy: 0, cols: 4, rows: 8 };
+  const grid3b = { cw: 90, ch: 120, ox: 0, oy: 0, cols: 10, rows: 6 };
   await setDesktop(mkItems(specs2, grid3b), grid3b);
   L = await getLayout();
-  check('f) 留白超宽时先收回间距重算一次：紧凑能放下则不溢出',
-    L.overflow === false && L.gapCells === 0 && L.cols === 4 && L.c0 === 0,
-    `overflow=${L.overflow} gap=${L.gapCells} W=${L.cols} c0=${L.c0}`);
-  const grid3c = { cw: 90, ch: 120, ox: 0, oy: 0, cols: 3, rows: 8 };
+  check('f) 留白超高时先收回空行重算一次：紧凑能放下则不溢出',
+    L.overflow === false && L.gapRows === 0 && L.cols === 3 && L.rows === 4 && L.c0 === 3 && L.r0 === 1,
+    `overflow=${L.overflow} gap=${L.gapRows} W=${L.cols} H=${L.rows} c0=${L.c0} r0=${L.r0}`);
+  const grid3c = { cw: 90, ch: 120, ox: 0, oy: 0, cols: 10, rows: 3 };
   await setDesktop(mkItems(specs2, grid3c), grid3c);
   L = await getLayout();
-  check('f) 收回间距后仍 W > C 则 overflow = true',
-    L.overflow === true && L.count === 0,
-    `overflow=${L.overflow} W=${L.cols} C=${L.gridCols}`);
+  check('f) 收回空行后仍 H > R 则 overflow = true',
+    L.overflow === true && L.count === 0 && L.gapRows === 0,
+    `overflow=${L.overflow} H=${L.rows} R=${L.gridRows} gap=${L.gapRows}`);
 
   // ── 场景 4：固定图标避让（可避让 / 避不开） ──
   await resetApp();
@@ -495,16 +605,17 @@ try {
   await setDesktop(mkItems(specs4, grid4), grid4);
   const pinOk1 = await pinByName('回收站');
   L = await getLayout();
-  geo = checkLayoutAgainstGeometry('固定图标在块外', L, grid4, 0);
+  geo = checkLayoutAgainstGeometry('固定图标在块外', L, 0);
   check('f) 固定图标不在居中块内时，整块保持居中且排除固定图标',
-    pinOk1 && L.overflow === false && L.c0 === 2 && L.r0 === 2 && L.count === 5 && L.pos[0] === undefined,
-    `c0=${L.c0} r0=${L.r0} count=${L.count}`);
+    pinOk1 && L.overflow === false && L.c0 === 3 && L.r0 === 1 && L.cols === 2 && L.rows === 3 &&
+    L.count === 5 && L.pos[0] === undefined,
+    `c0=${L.c0} r0=${L.r0} W=${L.cols} H=${L.rows} count=${L.count}`);
 
   // 把固定图标挪到居中块内部 (3,2)：整块需要避让
   const specs4b = specs4.map((s) => s.name === '回收站' ? { ...s, col: 3, row: 2 } : s);
   await setDesktop(mkItems(specs4b, grid4), grid4);
   L = await getLayout();
-  const center4 = { c: 2, r: 2 };
+  const center4 = { c: Math.floor((grid4.cols - L.cols) / 2), r: Math.floor((grid4.rows - L.rows) / 2) };
   const pinnedCell = { c: 3, r: 2 };
   let minDist = Infinity;
   for (let c0 = 0; c0 <= grid4.cols - L.cols; c0++) {
@@ -525,21 +636,21 @@ try {
     new Set(Object.values(L.pos).map((p) => `${p.c},${p.r}`)).size === 5,
     `c0=${L.c0} r0=${L.r0} dist=${chosenDist} min=${minDist} pinnedCovered=${blockCoversPinned}`);
 
-  // 避不开：3×2 网格，块本身占满 3×2，固定图标占住任意格都会挡住唯一候选起点
+  // 避不开：2×3 网格，块本身占满 2×3，固定图标占住任意格都会挡住唯一候选起点
   await resetApp();
-  const grid4c = { cw: 80, ch: 100, ox: 0, oy: 0, cols: 3, rows: 2 };
+  const grid4c = { cw: 80, ch: 100, ox: 0, oy: 0, cols: 2, rows: 3 };
   const specs4c = [
     { name: '回收站', kind: 'sys', ext: '', col: 0, row: 0 },
     { name: '此电脑', kind: 'sys', ext: 'lnk', col: 1, row: 0 },
-    { name: '项目归档', kind: 'folder', ext: '', col: 2, row: 0 },
-    { name: '影像素材', kind: 'folder', ext: '', col: 0, row: 1 },
-    { name: '浏览器', kind: 'app', ext: 'lnk', col: 1, row: 1 },
-    { name: '即时通讯', kind: 'app', ext: 'lnk', col: 2, row: 1 }
+    { name: '项目归档', kind: 'folder', ext: '', col: 0, row: 1 },
+    { name: '影像素材', kind: 'folder', ext: '', col: 1, row: 1 },
+    { name: '浏览器', kind: 'app', ext: 'lnk', col: 0, row: 2 },
+    { name: '即时通讯', kind: 'app', ext: 'lnk', col: 1, row: 2 }
   ];
   await setDesktop(mkItems(specs4c, grid4c), grid4c);
   const fitBeforePin = await getLayout();
-  check('f) 避让场景准备：固定前 6 个图标正好放进 3×2 网格',
-    fitBeforePin.overflow === false && fitBeforePin.cols === 3 && fitBeforePin.rows === 2 && fitBeforePin.count === 6,
+  check('f) 避让场景准备：固定前 6 个图标正好放进 2×3 网格',
+    fitBeforePin.overflow === false && fitBeforePin.cols === 2 && fitBeforePin.rows === 3 && fitBeforePin.count === 6,
     `W=${fitBeforePin.cols} H=${fitBeforePin.rows} count=${fitBeforePin.count}`);
   const pinOk2 = await pinByName('回收站');
   L = await getLayout();

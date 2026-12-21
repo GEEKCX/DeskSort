@@ -509,12 +509,13 @@
     return { groups: groups, ruleOf: ruleOf };
   }
 
-  // ── 布局：每组一列竖排 · 各组左右并排 · 整块居中 ────────────────
-  // 每个有图标的规则分组占一组独立的列：组内列优先，先从上往下填到块高 H，填满再向右折列；
-  // 各组按规则顺序从左到右并排，留白模式组间空 1 列、紧凑模式空 0 列；整块在工作区网格内居中。
-  // 块高 H 取所有非空组的 min(组图标数, R) 的最大值，短组也顶部对齐到同一行 r0。
+  // ── 布局：每组一行横排 · 各组从上到下叠放 · 整块居中 ────────────────
+  // 每个有图标的规则分组占一组连续的行：组内行优先，从左到右填满块宽 W 再向下折行；
+  // 各组按规则顺序从上到下叠放（不共用行），留白模式组间空 1 行、紧凑模式空 0 行；整块在工作区网格内居中。
+  // 块宽 W 取所有非空组的 min(组图标数, C) 的最大值，组行数 k_g = ceil(n_g / W)，
+  // 块高 H = Σk_g + 组间空行数；所有组左对齐到同一列 c0，行内从 c0 往右排。
   // 固定图标占住的格子不参与整理：整块矩形从居中起点开始，按离中心由近到远寻找不压到固定格子的位置；
-  // 块宽超过网格列数或找不到可用起点时标记溢出，沿用「提示并禁用整理」的机制，不裁剪半个组。
+  // 块高超过网格行数（留白先收回空行重算一次）或找不到可用起点时标记溢出，沿用「提示并禁用整理」的机制，不裁剪半个组。
   function computeLayout() {
     var g = computeGroups();
     var grid = scan.grid;
@@ -545,38 +546,38 @@
       return true;
     }
 
-    // 非空分组按规则顺序排列；空组不占列，也不计入组间距
+    // 非空分组按规则顺序排列；空组不占行，也不计入组间距
     var groupList = [];
     order.forEach(function (rid, gi) {
       var arr = g.groups[rid] || [];
       if (arr.length) groupList.push({ rid: rid, gi: gi, items: arr });
     });
 
-    // 块高 H = max(min(n_g, R))；所有组共享同一块高，列数 k_g = ceil(n_g / H)
-    var H = 0;
+    // 块宽 W = max(min(n_g, C))；所有组共享同一块宽，行数 k_g = ceil(n_g / W)
+    var W = 0;
     groupList.forEach(function (gr) {
-      H = Math.max(H, Math.min(gr.items.length, R));
+      W = Math.max(W, Math.min(gr.items.length, C));
     });
 
-    function measure(gapCells) {
-      var W = 0;
+    function measure(gapRows) {
+      var H = 0;
       groupList.forEach(function (gr, idx) {
-        gr.k = Math.ceil(gr.items.length / H);
-        W += gr.k;
-        if (idx > 0) W += gapCells;
+        gr.k = W > 0 ? Math.ceil(gr.items.length / W) : 0;
+        H += gr.k;
+        if (idx > 0) H += gapRows;
       });
-      return W;
+      return H;
     }
 
-    // 留白模式先按 1 列间距算；块宽超出网格时自动收回间距重算一次
-    var gapCells = state.gap === 'loose' ? 1 : 0;
-    var W = groupList.length ? measure(gapCells) : 0;
-    if (W > C && gapCells > 0) {
-      gapCells = 0;
-      W = measure(gapCells);
+    // 留白模式先按 1 行间距算；块高超出网格行数时自动收回间距重算一次
+    var gapRows = state.gap === 'loose' ? 1 : 0;
+    var H = groupList.length ? measure(gapRows) : 0;
+    if (H > R && gapRows > 0) {
+      gapRows = 0;
+      H = measure(gapRows);
     }
 
-    var overflow = W > C;
+    var overflow = H > R;
     var c0 = 0, r0 = 0;
     if (!overflow && groupList.length) {
       var centerC = Math.floor((C - W) / 2);
@@ -614,18 +615,18 @@
     var count = 0;
 
     if (!overflow && groupList.length) {
-      var colCursor = c0;
+      var rowCursor = r0;
       groupList.forEach(function (gr) {
         var rid = gr.rid;
         var arr = gr.items;
         for (var j = 0; j < gr.k; j++) {
-          var c = colCursor + j;
-          var slice = arr.slice(j * H, Math.min((j + 1) * H, arr.length));
-          // 组内每一列各出一段色带：从块顶行 r0 开始，到该列真正用到的行结束
-          segments.push({ rule: rid, c: c, r0: r0, r1: r0 + slice.length - 1 });
+          var r = rowCursor + j;
+          var slice = arr.slice(j * W, Math.min((j + 1) * W, arr.length));
+          // 组内每一行各出一段色带：从块左列 c0 起，宽度为该行实际图标数
+          segments.push({ rule: rid, r: r, c0: c0, c1: c0 + slice.length - 1 });
           for (var si = 0; si < slice.length; si++) {
             var it = slice[si];
-            var r = r0 + si;
+            var c = c0 + si;
             pos.set(it.id, {
               x: grid.ox + c * grid.cw,
               y: grid.oy + r * grid.ch,
@@ -634,9 +635,9 @@
             count++;
           }
         }
-        if (!first.has(rid)) first.set(rid, { c: colCursor, r: r0, gi: gr.gi });
+        if (!first.has(rid)) first.set(rid, { c: c0, r: rowCursor, gi: gr.gi });
         alt[rid] = (gr.gi % 2) === 1;
-        colCursor += gr.k + gapCells;
+        rowCursor += gr.k + gapRows;
       });
     }
 
@@ -649,7 +650,7 @@
       c1: W > 0 ? c0 + W - 1 : c0,
       r1: H > 0 ? r0 + H - 1 : r0,
       overflow: overflow, count: count,
-      gridCols: C, gridRows: R, gapCells: gapCells
+      gridCols: C, gridRows: R, gapRows: gapRows
     };
   }
 
@@ -759,7 +760,7 @@
   }
 
   // ── 预览渲染（真实像素坐标 × 缩放）───────────────────────────────
-  // 画布 = 主屏工作区的一部分等比缩放。图标按「每组一列竖排、各组左右并排」居中排成一块；
+  // 画布 = 主屏工作区的一部分等比缩放。图标按「每组一行横排、各组从上到下叠放」居中排成一块；
   // 全部图标共用一块圆角面板，面板内部用交替的浅色带和细线标出规则的先后。
   function paint() {
     clearFocus();
@@ -800,7 +801,7 @@
       // R4 · 两种尺度都封顶在预览框内：
       //   全览 = 整块等比缩进可视区（宽高都放下，不滚动）；
       //   放大 = 放大到标签 12px 好认为止（画布封顶在可视区 1.75 倍），
-      //          不再「铺满宽度」把 4×11 的竖长块拉成 3000px 的巨幅长卷。
+      //          不再「铺满宽度」把整块拉成超出预览框的巨幅长卷。
       var scaleFit = Math.min((W - 2 * P - 8) / viewW, (availH - 2 * P) / viewH);
       if (state.fit === 'fill') {
         var labelScale = 12 / (0.24 * scan.grid.cw);
@@ -872,14 +873,14 @@
       if (!before && hasItems) {
         L.segments.forEach(function (seg) {
           var b = document.createElement('div');
-          var relR = seg.r0 - L.r0;
+          var relR = seg.r - L.r0;
           b.className = 'band' + (L.alt[seg.rule] ? ' alt' : '') + (relR > 0 ? ' sep' : '');
           b.dataset.rule = seg.rule;
           b.style.setProperty('--rc', ruleColor(seg.rule));
-          b.style.left = ((seg.c - L.c0) * cwPx).toFixed(2) + 'px';
+          b.style.left = ((seg.c0 - L.c0) * cwPx).toFixed(2) + 'px';
           b.style.top = (relR * chPx).toFixed(2) + 'px';
-          b.style.width = cwPx.toFixed(2) + 'px';
-          b.style.height = ((seg.r1 - seg.r0 + 1) * chPx).toFixed(2) + 'px';
+          b.style.width = ((seg.c1 - seg.c0 + 1) * cwPx).toFixed(2) + 'px';
+          b.style.height = chPx.toFixed(2) + 'px';
           b.addEventListener('mouseenter', function () { if (state.view === 'after' && !drag) focusRule(seg.rule); });
           b.addEventListener('mouseleave', function () { if (!drag) clearFocus(); });
           bandsEl.appendChild(b);
@@ -1188,7 +1189,7 @@
       ? '<span class="lf">桌面暂时没有图标，扫描后这里会显示分组。</span>'
       : '<span class="lf">共 <b>' + total + '</b> 个图标</span>' +
         (cols > 0 && rows > 0 ? '<span class="lf"><b>' + cols + ' 列 × ' + rows + ' 行</b></span>' : '') +
-        '<span class="lf">每组一列竖排，各组左右并排，整块居中</span>' +
+        '<span class="lf">每组一行横排，各组从上到下叠放，整块居中</span>' +
         (pinCount ? '<span class="lf">其中 <b>' + pinCount + '</b> 个已固定</span>' : '');
   }
 
