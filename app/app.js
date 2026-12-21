@@ -1911,12 +1911,12 @@
     if (!m || !m.work || !m.grid) return '';
     var g = m.grid, w = m.work;
     return [w.w, w.h, g.cw, g.ch, g.ox, g.oy, g.cols, g.rows, m.total,
-      m.autoArrange ? 1 : 0, m.snapToGrid ? 1 : 0].join('|');
+      m.autoArrange ? 1 : 0, m.snapToGrid ? 1 : 0, m.posSig || ''].join('|');
   }
 
   function scanSig(s) {
     if (!s) return '';
-    return metricSig({ work: s.work, grid: s.grid, total: s.total, autoArrange: s.autoArrange, snapToGrid: s.snapToGrid });
+    return metricSig({ work: s.work, grid: s.grid, total: s.total, autoArrange: s.autoArrange, snapToGrid: s.snapToGrid, posSig: s.posSig });
   }
 
   async function autoRescan(msg) {
@@ -1953,6 +1953,12 @@
       metricsBusy = false;
       if (!scan || state.busy || applying) return false;
       if (metricSig(m) === scanSig(scan)) return false;
+      // 已整理且规则未改：桌面被系统刷新重排（Shell 按它保存的布局重放）、新增/删除图标 →
+      // 不打断「已整理」状态，自动按当前规则重新落位（刷新后恢复横排、新图标入队）。
+      // 若「自动排列 / 对齐到网格」开关本身变了（用户右键手动切换或外部程序改动），
+      // 尊重用户设置改为普通重扫，不能被布局守护强行改回去。
+      var flagsSame = m.autoArrange === scan.autoArrange && m.snapToGrid === scan.snapToGrid;
+      if (flagsSame && state.applied && state.appliedSig === stateSig()) return await autoHeal();
       return await autoRescan(msg);
     } catch (err) {
       metricsBusy = false;
@@ -1960,9 +1966,91 @@
     }
   }
 
+  // ── 布局守护：整理完成后自动保持横排布局 ─────────────────────────
+  // Windows 11 的 Shell 把图标位置记在它自己的视图状态里（IconLayouts）；桌面被刷新
+  // （F5 / 右键刷新）、增删图标或被拖动后，Shell 会按那份保存的布局重排，把整理好的
+  // 横排打回原样。整理完成且规则没再改动时（appliedSig === stateSig()），一旦监控到
+  // 桌面签名变化（位置 posSig / 图标数 / 网格 / 标志），就自动按当前规则重新落位：
+  // 刷新被重排 → 恢复横排；新增文件 → 按规则入队。走 reapply_layout，不写撤销快照、
+  // 不追加整理记录（撤销仍回到最初整理前）。
+  async function autoHeal() {
+    if (state.busy || applying) return false;
+    applying = true;
+    beginBusy('正在保持桌面布局…');
+    barFlash = '';
+    paint();
+    try {
+      // 读最新桌面：包含新增 / 删除的图标，以及被刷新重排后的真实位置
+      var data = await invoke('scan_desktop');
+      setScan(data);
+      rebuildIcons();
+      syncStrip();
+      renderRules();
+      var L = computeLayout();
+      lastLayout = L;
+      if (L.overflow) {
+        state.applied = false;
+        state.appliedSig = '';
+        barFlash = '桌面图标变化后当前网格放不下了，已停止自动保持布局。请调整后再点「就按这样整理」。';
+        paint();
+        announce(barFlash);
+        return true;
+      }
+      var grid = scan.grid, work = scan.work;
+      var moves = [];
+      var outOfBounds = 0;
+      activeOrder().forEach(function (rid) {
+        (L.groups[rid] || []).forEach(function (it) {
+          var p = L.pos.get(it.id);
+          if (!p) return;
+          var x = Math.round(p.x), y = Math.round(p.y);
+          if (x < 0 || y < 0 || x + grid.cw > work.w || y + grid.ch > work.h) { outOfBounds++; return; }
+          moves.push({ index: it.index, name: it.name, x: x, y: y });
+        });
+      });
+      if (!moves.length || outOfBounds) {
+        state.applied = false;
+        state.appliedSig = '';
+        barFlash = '桌面变化后无法自动落位，请重新扫描后再整理。';
+        paint();
+        announce(barFlash);
+        return true;
+      }
+      beginBusy('正在保持桌面布局…', true);
+      paint();
+      var res = await invoke('reapply_layout', { moves: moves });
+      var data2 = await invoke('scan_desktop');
+      setScan(data2);
+      state.applied = true;
+      state.appliedSig = stateSig();
+      // barFlash 要在 paint() 之前写好：syncActions 里它优先于「已整理」默认文案
+      barFlash = '桌面布局被系统重排，已自动按当前规则恢复（新图标已按规则入队）。';
+      if (res && res.mismatched) barFlash = '有 ' + res.mismatched + ' 个图标没能摆到预期位置。';
+      rebuildIcons();
+      syncStrip();
+      renderRules();
+      paint();
+      announce(barFlash);
+      return true;
+    } catch (err) {
+      state.applied = false;
+      state.appliedSig = '';
+      barFlash = '自动保持布局失败：' + errText(err);
+      syncStrip();
+      paint();
+      announce(barFlash);
+      return false;
+    } finally {
+      applying = false;
+      endBusy();
+    }
+  }
+
   function startWatch() {
     window.setInterval(function () {
-      if (document.hidden || drag) return;
+      if (drag) return;
+      // 已整理且规则未改时（布局守护），窗口最小化也继续巡检；其它情况不可见就不轮询
+      if (document.hidden && !(state.applied && state.appliedSig === stateSig())) return;
       checkDesktop(WATCH_MSG);
     }, 900);
     ['focus', 'visibilitychange'].forEach(function (ev) {

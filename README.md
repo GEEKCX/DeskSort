@@ -21,7 +21,8 @@
 - **每组一行横排、各组从上到下叠放、整块居中**：每个有图标的规则分组占一组连续的行，组内从左往右填满块宽再向下折行，超过一行就连续折成多行；各组按规则顺序从上到下依次叠放，紧凑模式相邻组不留空、留白模式空一行；整块在工作区网格内上下左右居中，有固定图标时整块会避开它们占住的格子。规则先后由上下的位置与很浅的分组色带/标签体现。
 - **所见即所得预览**：「整理前」按主屏工作区真实像素等比绘制，展示桌面全貌；「整理后」自动聚焦到图标块，图标落位与最终桌面一致。「全览」按预览框可视宽高等比缩到整块可见、无需滚动；「放大」放大到标签约 12px 好认为止、高度封顶约 1.75 屏，可上下滚动看细节。「紧凑 / 留白」控制相邻规则组之间是否空出一行，「分组框」开关可隐藏色带与标签。
 - **分组图例联动**：预览右侧按规则列出彩色图例与各组数量；悬停图例行、左侧规则、预览色带或标签任一项，对应图标与其他三处同步高亮，其余淡出。图例整组只占 1 个 Tab 停靠点，方向键逐组查看。
-- **一键整理 / 一键撤销**：点「就按这样整理」即按预览落位；整理前自动保存快照到 `%APPDATA%\DeskSort\snapshot.json` 并暂时关闭桌面「自动排列」，即使关掉软件再打开，仍可点「撤销整理」还原全部图标并恢复自动排列。
+- **一键整理 / 一键撤销**：点「就按这样整理」即按预览落位；整理前自动保存快照到 `%APPDATA%\DeskSort\snapshot.json` 并关闭桌面「自动排列 / 对齐到网格」（直接改写 Shell 视图的持久化 folder flags，桌面右键菜单里的勾选同步变成关闭，刷新后不再被 Windows 自动排回去），即使关掉软件再打开，仍可点「撤销整理」还原全部图标并恢复原设置。
+- **布局常驻（布局守护）**：整理完成且规则未再改动时，桌面被系统刷新重排（Windows 11 的 Shell 会按自己保存的图标布局把图标弹回去）、新增或删除图标后，桌序会在约 1 秒内自动按当前规则重新落位——刷新后保持横排布局，新文件按规则自动入队；自动落位不写撤销快照、不追加整理记录，撤销仍回到最初整理前。
 - **自动适应缩放与分辨率**：桌面图标放大缩小、显示缩放或分辨率变化、增删图标后，预览会自动按新网格刷新（无需手动重扫）；整理前会再次核对网格，目标位置超出屏幕会被拒绝；网格放不下全部图标时给出提示并禁用整理。缩放后再撤销，会按「第几列第几行」把图标映射回新网格，不会跑出屏幕。
 - **整理记录时间线**：左栏底部列出最近 10 次整理（日期签 + 图标数），点「回到这里」即可还原到那次整理之前，之后的记录会一并作废；「撤销整理」只回退最近一次。
 - **可读性打磨**：画布外说明性文字统一不小于 12px（例外：装饰印章 `aria-hidden` 与随画布缩放的图标名 / 分组标签属画布特例），三套主题正文 / 次要 / 强调 / 反白文字对比度均 ≥4.5:1；标签太小时自动隐藏文字、悬停图标显示全名气泡，分组标签退化为分类色点；规则行悬停/展开时出现 3px 分类色条，标题栏按「主题 → 关于 → 分隔线 → 窗控」分组；主要点击热区均 ≥24×24，图钉脉冲收敛为 2 次并有一次轻提示。
@@ -122,8 +123,10 @@ docs/screenshots/       README 截图
 
 - 不走 `SendKeys`/模拟鼠标，直接通过 Win32 消息跨进程操作桌面的 `SysListView32`：`LVM_GETITEMCOUNT`、`LVM_GETITEMW`、`LVM_GETITEMPOSITION`、`LVM_SETITEMPOSITION`、`LVM_GETITEMSPACING` 等，读写坐标即时生效。
 - 启动最早处设置 `SetProcessDpiAwarenessContext(-4)`（Per-Monitor V2），坐标与网格在 150% 缩放下同样准确。
-- 整理时若桌面开着「自动排列」（`LVS_AUTOARRANGE`），先临时关闭再落位；网格原点会随之漂移，扫描时按现有图标位置取众数反推。
-- 落位期间会关闭「对齐到网格」（`LVS_EX_SNAPTOGRID`）并保持关闭：否则目标格仍被别的图标占着时，Windows 会把写入的图标吸附到相邻空格，造成「没摆到预期位置」和桌面空洞；更关键的是 Windows 的吸附原点与我们按图标反推的网格原点可能不同，写完后恢复吸附会把所有图标二次吸附到错误网格。与「自动排列」一致，整理 / 撤销后保持关闭，落下的坐标就是最终坐标；整理完成后预览直接采用重新扫描的真实坐标，所见即所得。
+- 整理时若桌面开着「自动排列」（`LVS_AUTOARRANGE`），先关闭再落位；网格原点会随之漂移，扫描时按现有图标位置取众数反推。
+- **「自动排列 / 对齐到网格」必须改 Shell 的持久化视图标志，不能只改 ListView 窗口样式**：`SetWindowLongPtrW(GWL_STYLE)` 与 `LVM_SETEXTENDEDSTYLE` 清的只是 `SysListView32` 的内存样式位；真正持久的是 Shell 视图的 folder flags（`HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop\FFlags`，即桌面右键菜单「自动排列图标 / 将图标与网格对齐」那一份，读法为 `IFolderView2::GetCurrentFolderFlags`）。只清窗口样式的话，桌面一刷新（F5 / 右键刷新 = `IShellView::Refresh`）或资源管理器重启，DefView 就会按持久标志把两个开关重新套回来，把整理好的布局打回原样。`src-tauri/src/shellview.rs` 走 `IShellWindows → IServiceProvider → IShellBrowser → IShellView → IFolderView2` 的 COM 链调 `SetCurrentFolderFlags` 关闭两位（会立即同步 ListView 样式并持久化；实测 `FFlags` 由 `0x40200225` 变 `0x40200220`，刷新后仍保持）；撤销时按快照的 `originally_auto / originally_snap` 恢复原状（旧快照缺省按关处理）。`desksort.exe --dump-flags` 可查看当前持久标志。
+- 落位期间同样关闭「对齐到网格」（`LVS_EX_SNAPTOGRID`）：否则目标格仍被别的图标占着时，Windows 会把写入的图标吸附到相邻空格，造成「没摆到预期位置」和桌面空洞；而且 Windows 的吸附原点与我们按图标反推的网格原点可能不同，恢复吸附会把所有图标二次吸附到错误网格。整理 / 撤销后按原状态决定是否恢复，落下的坐标就是最终坐标；整理完成后预览直接采用重新扫描的真实坐标，所见即所得。
+- **布局守护**：Windows 11 的 DefView 另有一份「已保存的图标布局」（shell bag 的 `IconLayouts`）；即便持久标志已关，`IShellView::Refresh` 仍会按那份布局重放图标位置，`LVM_SETITEMPOSITION` / `IFolderView::SelectAndPositionItems` / `IShellView::SaveViewState` 都改不动它（均实测无效）。因此 `desk_metrics` / `scan_desktop` 增加图标位置哈希 `posSig`；整理完成且规则未改（`appliedSig === stateSig()`）期间，前端轮询发现签名变化就 `autoHeal()`：重扫 → 按当前规则 `computeLayout()` → 调 `reapply_layout`（`desktop::reapply_moves`，不写撤销快照、不进整理记录），刷新被重排后恢复横排、新增文件按规则入队；窗口最小化时守护也继续巡检（未整理或规则已改时仍按原逻辑只重扫预览）。若用户手动切换桌面「自动排列 / 对齐到网格」开关，则按普通重扫处理、不强行改回用户设置。
 - `.lnk` 通过 `IShellLinkW` + `IPersistFile` 解析真实目标再分类；图标由 `SHGetFileInfoW` / 已知文件夹 ID 列表提取，经 `GetDIBits` 转 RGBA 后用 `png` 编码。
 - 前端布局：非空分组按规则顺序从上到下叠放，每组行优先横排；块宽 `W = max(min(n_g, C))`，组行数 `k_g = ceil(n_g / W)`，块高 `H = Σk_g + 组间空行数`（留白 1 行、紧凑 0 行），整块左上角 `c0 = floor((C - W) / 2)`、`r0 = floor((R - H) / 2)`，所有组左对齐到同一列 `c0`。块高超过网格行数（留白先收回空行重算一次）或固定图标占住所有候选起点时提示溢出并禁用整理，不裁剪半个组；固定图标占住的格子按实际像素矩形判定，整块从居中起点按离中心由近到远避让，绝不把图标排到屏幕外。
 - 桌面变化感知：前端轮询轻量命令 `desk_metrics`（只读数量、间距、工作区与网格，不读名称和图标），签名变化即自动重扫重排；整理前还会再核对一次。
@@ -136,6 +139,13 @@ docs/screenshots/       README 截图
 - 整理记录的「回到这里」「清空记录」为行内两步确认（第一次点击变为「再点一次确认」，3 秒无操作或按 Esc 自动复位），不弹系统对话框。
 
 ## 更新记录
+
+**布局常驻修复 — 刷新不再打回原样，新图标自动入队**
+
+- 根因：整理 / 撤销只用 `SetWindowLongPtrW(GWL_STYLE)` / `LVM_SETEXTENDEDSTYLE` 清 `LVS_AUTOARRANGE` / `LVS_EX_SNAPTOGRID`，改的是 ListView 的内存样式位；Shell 的持久化视图标志（`…\Shell\Bags\1\Desktop\FFlags`，即桌面右键菜单「自动排列图标 / 将图标与网格对齐」）仍是开。桌面刷新（F5 / 右键刷新 = `IShellView::Refresh`）或资源管理器重启时，DefView 按持久标志重新套用，布局被打回原样。
+- 新增 `src-tauri/src/shellview.rs`：按 `IShellWindows → IServiceProvider → IShellBrowser → IShellView → IFolderView2` 的 COM 链读写桌面视图 `FOLDERFLAGS`。`apply_moves` 落位前先 `SetCurrentFolderFlags(FWF_AUTOARRANGE|FWF_SNAPTOGRID, 0)`（立即同步 ListView 样式并持久化）；撤销时按快照新增的 `originally_snap` 与 `originally_auto` 恢复原状，旧快照缺省按关处理。新增 `desksort.exe --dump-flags` 查看当前持久标志。
+- 布局守护：`desk_metrics` / `scan_desktop` 新增 `posSig`（图标位置哈希）；整理完成且规则未改时，前端 `checkDesktop` 一旦发现桌面签名变化（Win11 刷新会按保存的 `IconLayouts` 重放、增删图标、拖动）就 `autoHeal()`：重新扫描 → 按当前规则 `computeLayout()` → 调新命令 `reapply_layout`（`desktop::reapply_moves`，不写撤销快照、不追加整理记录）→ 刷新后恢复横排、新文件按规则入队；窗口最小化时也继续巡检。
+- 回归：新增 `tools/layout-guard-test.mjs`（无头 Chrome：整理 → 模拟刷新打乱 → 自动恢复、新增文件入队、整理记录不膨胀、手动切换自动排列不被强行改回，10 项全过）；`cargo test --lib` 18 项通过；`--self-test` / `--self-test-flow` 真桌面实测撤销后位置差异 0、自动排列恢复。
 
 **布局改造 — 每组一行横排、各组从上到下叠放、整块居中**
 
