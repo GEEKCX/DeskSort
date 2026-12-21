@@ -159,6 +159,8 @@
     gap: 'near',
     // 排列方向：horizontal = 每组一行横排、各组上下叠放（默认）；vertical = 每组一列竖排、各组左右并排
     direction: 'horizontal',
+    // 排序位置：整块图标的水平锚点 left / center（默认）/ right，垂直方向始终居中
+    position: 'center',
     showZones: true,
     // 固定图标的显示名集合：它们在原位不动，其余图标整理时绕开这些格子
     pinned: [],
@@ -309,7 +311,7 @@
     return order.map(function (id) {
       var c = sortCfg(id);
       return id + ':' + c.by + ':' + (c.sub === false ? '0' : '1') + ':' + ((c.sub === false ? [] : c.order) || []).join('.');
-    }).join(',') + '|' + state.gap + '|' + state.direction;
+    }).join(',') + '|' + state.gap + '|' + state.direction + '|' + state.position;
   }
 
   function syncToggle() {
@@ -344,6 +346,7 @@
       if (b.dataset.gap) b.setAttribute('aria-pressed', b.dataset.gap === state.gap ? 'true' : 'false');
       if (b.dataset.fit) b.setAttribute('aria-pressed', b.dataset.fit === state.fit ? 'true' : 'false');
       if (b.dataset.dir) b.setAttribute('aria-pressed', b.dataset.dir === state.direction ? 'true' : 'false');
+      if (b.dataset.pos) b.setAttribute('aria-pressed', b.dataset.pos === state.position ? 'true' : 'false');
     });
     // 组间距的单位随方向变：横排是空行，竖排是空列
     var nearBtn = document.querySelector('.spacing button[data-gap="near"]');
@@ -518,15 +521,17 @@
     return { groups: groups, ruleOf: ruleOf };
   }
 
-  // ── 布局：横排（默认）/ 竖排 两套几何，整块均居中 ──────────────────
+  // ── 布局：横排（默认）/ 竖排 两套几何，整块按排序位置水平锚定、垂直居中 ──
   // 横排（horizontal）：每个非空规则组占一组连续的行，组内行优先（从左到右填满块宽 W 再向下折行）；
   //   各组按规则顺序从上到下叠放，留白模式组间空 1 行、紧凑 0 行；
   //   块宽 W = max(min(n_g, C))，组行数 k_g = ceil(n_g / W)，块高 H = Σk_g + 组间空行数。
   // 竖排（vertical）：每个非空规则组占一组连续的列，组内列优先（从上往下填满块高 H 再向右折列）；
   //   各组按规则顺序从左到右并排，留白模式组间空 1 列、紧凑 0 列；
   //   块高 H = max(min(n_g, R))，组列数 k_g = ceil(n_g / H)，块宽 W = Σk_g + 组间空列数。
-  // 两种方向的整块外接矩形都在工作区网格内上下左右居中，所有组对齐到同一起点（c0 / r0）。
-  // 固定图标占住的格子不参与整理：整块矩形从居中起点开始，按离中心由近到远寻找不压到固定格子的位置；
+  // 排序位置（state.position）：左侧 c0 = 0、居中 c0 = floor((C - W) / 2)、右侧 c0 = C - W；
+  //   垂直始终 r0 = floor((R - H) / 2)，所有组对齐到同一起点（c0 / r0）。
+  // 固定图标占住的格子不参与整理：先试所选锚点起点；被挡住时，左侧从最左列起、右侧从最右列起
+  //   按列距优先再按垂直偏心距离避让，居中仍按离中心由近到远搜索；
   // 块超出网格（留白先收回间距重算一次）或找不到可用起点时标记溢出，沿用「提示并禁用整理」的机制，不裁剪半个组。
   function computeLayout() {
     var g = computeGroups();
@@ -535,6 +540,7 @@
     var R = Math.max(1, grid.rows);
     var order = activeOrder();
     var vertical = state.direction === 'vertical';
+    var position = (state.position === 'left' || state.position === 'right') ? state.position : 'center';
 
     // 固定图标占住的格子不参与整理：按实际像素矩形判重叠，
     // 既不会把别的图标排到固定图标身上，也兼容没对齐网格的自由摆放。
@@ -619,21 +625,31 @@
     if (!overflow && groupList.length) {
       var centerC = Math.floor((C - W) / 2);
       var centerR = Math.floor((R - H) / 2);
-      if (blockFree(centerC, centerR, W, H)) {
-        c0 = centerC;
+      // 水平锚点：左贴工作区左边、右贴右边、居中取剩余空间一半（默认）。
+      // 注意：W / H 已按方向确定，竖排留白改变 W 后锚点需基于最新 W 计算。
+      var anchorC = position === 'left' ? 0 : (position === 'right' ? C - W : centerC);
+      if (blockFree(anchorC, centerR, W, H)) {
+        c0 = anchorC;
         r0 = centerR;
       } else {
-        // 固定图标挡住了居中位置：枚举网格内所有合法起点，按离中心距离由近到远试，
-        // 距离相同再按行、列稳定排序，保证每次布局结果一致。
+        // 固定图标挡住了所选锚点：枚举网格内所有合法起点。
+        // 左 / 右锚点先按离所选侧边的列距（越靠锚点列越优先），再按离垂直中心的距离；
+        // 居中保持离中心（列、行）由近到远。距离相同再按行、列稳定排序，保证每次结果一致。
         var candidates = [];
         for (var cc = 0; cc <= C - W; cc++) {
           for (var rr = 0; rr <= R - H; rr++) {
-            var ddc = cc - centerC, ddr = rr - centerR;
-            candidates.push({ c: cc, r: rr, d: ddc * ddc + ddr * ddr });
+            if (position === 'center') {
+              var ddc = cc - centerC, ddr = rr - centerR;
+              candidates.push({ c: cc, r: rr, d: ddc * ddc + ddr * ddr, dr: 0 });
+            } else {
+              var colDist = position === 'left' ? cc : (C - W) - cc;
+              candidates.push({ c: cc, r: rr, d: colDist, dr: Math.abs(rr - centerR) });
+            }
           }
         }
         candidates.sort(function (a, b) {
-          return a.d - b.d || a.r - b.r || a.c - b.c;
+          if (position === 'center') return a.d - b.d || a.r - b.r || a.c - b.c;
+          return a.d - b.d || a.dr - b.dr || a.r - b.r || a.c - b.c;
         });
         var found = null;
         for (var ci = 0; ci < candidates.length; ci++) {
@@ -707,6 +723,7 @@
       pos: pos, groups: g.groups, ruleOf: g.ruleOf, segments: segments,
       first: first, alt: alt, order: order,
       direction: vertical ? 'vertical' : 'horizontal',
+      position: position,
       // cols / rows 是整块外接矩形的列数 × 行数；c0/r0 是块左上角格，c1/r1 是块右下角格（含）
       cols: W, rows: H,
       c0: c0, r0: r0,
@@ -735,6 +752,12 @@
     if (!L.overflow && L.cols > 0 && L.rows > 0) {
       include(L.c0, L.r0);
       include(L.c0 + L.cols - 1, L.r0 + L.rows - 1);
+      // 排序位置选左侧 / 右侧时保留整张网格的水平范围，让预览能直接看出整块靠哪边；
+      // 默认居中沿用原有聚焦裁剪，不改变既有预览尺度。
+      if (L.position === 'left' || L.position === 'right') {
+        minC = 0;
+        maxC = C - 1;
+      }
     }
     ITEMS.filter(isPinned).forEach(function (it) {
       var c = Math.floor((it.x - grid.ox) / grid.cw);
@@ -824,7 +847,7 @@
 
   // ── 预览渲染（真实像素坐标 × 缩放）───────────────────────────────
   // 画布 = 主屏工作区的一部分等比缩放。图标按当前方向（横排：每组一行、各组上下叠放；
-  // 竖排：每组一列、各组左右并排）居中排成一块；
+  // 竖排：每组一列、各组左右并排）和排序位置（左 / 居中 / 右）排成一块；
   // 全部图标共用一块圆角面板，面板内部用交替的浅色带和细线标出规则的先后。
   function paint() {
     clearFocus();
@@ -877,7 +900,7 @@
       if (!(scale > 0.05)) scale = 0.05;
       focusW = viewW * scale + 2 * P;
       canvas.style.width = Math.ceil(focusW) + 'px';
-      // 图标块已按 c0/r0 居中，聚焦原点跟随聚焦框左上角格，块与固定图标保持真实相对位置
+      // 图标块已按 c0/r0 落位，聚焦原点跟随聚焦框左上角格，块与固定图标保持真实相对位置
       baseX = scan.grid.ox + fb.minC * scan.grid.cw;
       baseY = scan.grid.oy + fb.minR * scan.grid.ch;
     }
@@ -1089,7 +1112,7 @@
     } else if (isDone) {
       note = '桌面已按这套规则摆好。改动规则后可再整理一次，或随时撤销。';
     } else if (state.applied) {
-      note = '规则或排法有改动，再整理一次才会生效。';
+      note = '规则、排法或排序位置有改动，再整理一次才会生效。';
     } else if (state.canUndo && state.view === 'before') {
       note = '这是上次整理前的位置，点「撤销整理」就能还原。';
     } else if (state.view === 'before') {
@@ -1264,8 +1287,9 @@
       : '<span class="lf">共 <b>' + total + '</b> 个图标</span>' +
         (cols > 0 && rows > 0 ? '<span class="lf"><b>' + cols + ' 列 × ' + rows + ' 行</b></span>' : '') +
         '<span class="lf">' + (state.direction === 'vertical'
-          ? '每组一列竖排，各组左右并排，整块居中'
-          : '每组一行横排，各组从上到下叠放，整块居中') + '</span>' +
+          ? '每组一列竖排，各组左右并排，'
+          : '每组一行横排，各组从上到下叠放，') +
+          (state.position === 'left' ? '整块靠左' : state.position === 'right' ? '整块靠右' : '整块居中') + '</span>' +
         (pinCount ? '<span class="lf">其中 <b>' + pinCount + '</b> 个已固定</span>' : '');
   }
 
@@ -1904,6 +1928,7 @@
       sorts: state.sorts,
       gap: state.gap,
       direction: state.direction,
+      position: state.position,
       showZones: state.showZones,
       fit: state.fit,
       pinned: state.pinned.slice(),
@@ -1979,6 +2004,8 @@
     if (cfg.gap === 'near' || cfg.gap === 'loose') state.gap = cfg.gap;
     // 旧配置没有 direction 字段时保持默认横排
     if (cfg.direction === 'horizontal' || cfg.direction === 'vertical') state.direction = cfg.direction;
+    // 旧配置没有 position 字段时保持默认居中
+    if (cfg.position === 'left' || cfg.position === 'center' || cfg.position === 'right') state.position = cfg.position;
     if (typeof cfg.showZones === 'boolean') state.showZones = cfg.showZones;
     if (cfg.fit === 'focus' || cfg.fit === 'fill') state.fit = cfg.fit;
     if (Array.isArray(cfg.pinned)) state.pinned = cfg.pinned.filter(function (n) { return typeof n === 'string'; });
@@ -2402,6 +2429,9 @@
       } else if (b.dataset.dir) {
         if (state.direction === b.dataset.dir) return;
         state.direction = b.dataset.dir;
+      } else if (b.dataset.pos) {
+        if (state.position === b.dataset.pos) return;
+        state.position = b.dataset.pos;
       }
       barFlash = '';
       syncStrip();
